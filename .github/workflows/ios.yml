@@ -13,8 +13,8 @@ env:
 jobs:
   ios:
     name: Export unsigned iOS IPA
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
+    runs-on: macos-15
+    timeout-minutes: 90
 
     steps:
       - name: Checkout
@@ -22,32 +22,51 @@ jobs:
         with:
           lfs: true
 
-      # ---------- 1. 安装 Godot 4.8 与导出模板 ----------
+      # ---------- 1. 安装 Godot 4.8 与导出模板（带缓存，减少下载耗时） ----------
+      - name: Cache Godot and export templates
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot-cache/Godot.app
+            ~/godot-cache/export_templates/4.8.stable
+          key: godot-${{ env.GODOT_VERSION }}-macos-x86_64-templates-v1
+
       - name: Install Godot and export templates
         shell: bash
+        env:
+          CACHE_HIT: ${{ steps.godot-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.local/bin" "$HOME/.local/share/godot/export_templates/4.8.stable"
+          mkdir -p "$HOME/.local/bin" "$HOME/Library/Application Support/Godot/export_templates/4.8.stable"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-          curl -fsSL -o /tmp/godot.zip \
-            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
-          unzip -q /tmp/godot.zip -d /tmp/godot
-          mv "/tmp/godot/Godot_v${GODOT_VERSION}_linux.x86_64" "$HOME/.local/bin/godot"
-          chmod +x "$HOME/.local/bin/godot"
-          rm -rf /tmp/godot /tmp/godot.zip
+          if [[ "$CACHE_HIT" == "true" ]]; then
+            echo "使用缓存的 Godot 与导出模板"
+          else
+            mkdir -p "$HOME/godot-cache/export_templates/4.8.stable"
+            curl -fsSL --retry 3 -o /tmp/godot.zip \
+              "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_macos.x86_64.zip"
+            unzip -q /tmp/godot.zip -d /tmp/godot
+            ditto /tmp/godot/Godot.app "$HOME/godot-cache/Godot.app"
+            rm -rf /tmp/godot /tmp/godot.zip
 
-          curl -fsSL -o /tmp/templates.tpz \
-            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
-          unzip -q /tmp/templates.tpz -d /tmp/templates
-          cp -R /tmp/templates/templates/* "$HOME/.local/share/godot/export_templates/4.8.stable/"
-          rm -rf /tmp/templates /tmp/templates.tpz
+            curl -fsSL --retry 3 -o /tmp/templates.tpz \
+              "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+            unzip -q /tmp/templates.tpz -d /tmp/templates
+            cp -R /tmp/templates/templates/* "$HOME/godot-cache/export_templates/4.8.stable/"
+            rm -rf /tmp/templates /tmp/templates.tpz
+          fi
+
+          ditto "$HOME/godot-cache/Godot.app" "$HOME/.local/bin/Godot.app"
+          ln -sf "$HOME/.local/bin/Godot.app/Contents/MacOS/Godot" "$HOME/.local/bin/godot"
+          cp -R "$HOME/godot-cache/export_templates/4.8.stable/." "$HOME/Library/Application Support/Godot/export_templates/4.8.stable/"
 
           godot --version
-          ls -la "$HOME/.local/share/godot/export_templates/4.8.stable/ios.zip"
+          ls -la "$HOME/Library/Application Support/Godot/export_templates/4.8.stable/ios.zip"
 
-      # ---------- 2. 导出 iOS 工程文件（不签名、无需 Apple 账号） ----------
-      - name: Export iOS app bundle via Godot
+      # ---------- 2. 仅导出 Xcode 工程（无需 Apple 账号 / 证书 / 描述文件） ----------
+      - name: Generate Xcode project via Godot
         shell: bash
         run: |
           set -euo pipefail
@@ -58,7 +77,7 @@ jobs:
           from pathlib import Path
           p = Path("export_presets.cfg")
           t = p.read_text(encoding="utf-8")
-          # Godot 强制校验 10 位 Team ID；占位即可，不产生真实签名
+          # Godot 强制校验 10 位 Team ID；占位即可，xcodebuild 阶段会清空
           for key, val in [
               ("application/export_project_only", "true"),
               ("application/app_store_team_id", '"AAAAAAAAAA"'),
@@ -80,30 +99,50 @@ jobs:
 
           godot --headless --path . --export-release "iOS 1.0.1" build/ios_xcode/TunShiTianDi2.ipa
 
-          echo "=== 生成的目录 ==="
-          ls -la build/ios_xcode/
-          echo "=== .app 内容 ==="
-          ls -la build/ios_xcode/TunShiTianDi2/ | head -40
+          echo "=== 生成的 Xcode 工程 ==="
+          ls -la build/ios_xcode/ | head -30
 
-      # ---------- 3. 组装未签名 IPA ----------
-      - name: Assemble unsigned IPA
+      # ---------- 3. 用 xcodebuild 无签名归档并打 IPA ----------
+      - name: Build unsigned IPA with xcodebuild
         shell: bash
         run: |
           set -euo pipefail
-          APP_SRC="build/ios_xcode/TunShiTianDi2"
+          XCODE_DIR="build/ios_xcode"
+          PROJECT="$XCODE_DIR/TunShiTianDi2.xcodeproj"
+          ARCHIVE="$XCODE_DIR/TunShiTianDi2.xcarchive"
           EXPORT_DIR="build/release_export/ios"
+          mkdir -p "$EXPORT_DIR"
+
+          xcodebuild archive \
+            -project "$PROJECT" \
+            -scheme TunShiTianDi2 \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -archivePath "$ARCHIVE" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            ONLY_ACTIVE_ARCH=NO
+
+          APP_PATH="$ARCHIVE/Products/Applications/TunShiTianDi2.app"
+          test -d "$APP_PATH"
+          test -f "$APP_PATH/TunShiTianDi2"
+
+          # 移除签名残留，保证未签名
+          rm -rf "$APP_PATH/_CodeSignature" "$APP_PATH/CodeResources"
+          find "$APP_PATH/Frameworks" -name "_CodeSignature" -type d -exec rm -rf {} + 2>/dev/null || true
+
           mkdir -p "$EXPORT_DIR/Payload"
-
-          test -d "$APP_SRC"
-
-          # 清掉签名残留，确保未签名
-          rm -rf "$APP_SRC/_CodeSignature" "$APP_SRC/CodeResources"
-          find "$APP_SRC" -name "_CodeSignature" -type d -exec rm -rf {} + 2>/dev/null || true
-
-          cp -R "$APP_SRC" "$EXPORT_DIR/Payload/"
-          chmod +x "$EXPORT_DIR/Payload/TunShiTianDi2/TunShiTianDi2" 2>/dev/null || true
-
-          (cd "$EXPORT_DIR" && zip -qry "$EXPORT_DIR/TunShiTianDi2-unsigned.ipa" Payload)
+          cp -R "$APP_PATH" "$EXPORT_DIR/Payload/"
+          (
+            cd "$EXPORT_DIR"
+            zip -qry "$EXPORT_DIR/TunShiTianDi2-unsigned.ipa" Payload
+          )
           rm -rf "$EXPORT_DIR/Payload"
 
           echo "=== 未签名 IPA ==="

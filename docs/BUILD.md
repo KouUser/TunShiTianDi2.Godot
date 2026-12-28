@@ -74,7 +74,7 @@ python tools/build_windows.py --godot godot
 
 iOS 导出必须在 macOS + Xcode 上完成。仓库提供 `.github/workflows/ios.yml`，**仅手动触发**（Actions → Build iOS IPA (Unsigned) → Run workflow），推送代码或标签不会自动构建，也不需要 Apple 开发者账号、证书或描述文件。
 
-工作流在 `macos-15` 上自动安装 Godot 4.8 stable 与导出模板，先用 Godot 导出 Xcode 工程（`application/export_project_only=true`），再以 `CODE_SIGNING_ALLOWED=NO` 调用 `xcodebuild archive`，把 `.app` 直接打包为 `TunShiTianDi2-unsigned.ipa`，校验并生成 `.sha256`，最后上传为 Actions Artifact（保留 30 天）。
+工作流在 `macos-15` 上自动安装 Godot 4.8 stable 与导出模板（带缓存），先用 Godot 导出 Xcode 工程（`application/export_project_only=true`），再以 `CODE_SIGNING_ALLOWED=NO` 调用 `xcodebuild archive`，把 `.app` 直接打包为 `TunShiTianDi2-unsigned.ipa`，校验并生成 `.sha256`，最后上传为 Actions Artifact（保留 30 天）。
 
 未签名 IPA 无法直接安装到未越狱的 iOS 设备，可用于检查包内容、资源完整性，或在本地用自有证书重签名后侧载：
 
