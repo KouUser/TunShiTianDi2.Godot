@@ -45,6 +45,7 @@ var home_load := false
 var combat := false
 var rush := false
 var stopping_rush := false
+var result_at_front := false
 var on_front_line: bool:
 	get:
 		return rush or stopping_rush
@@ -337,6 +338,8 @@ func _finish_text() -> void:
 	current.erase("text_length")
 	current.erase("print_line")
 	current.erase("letters")
+	if current.extra.has("victor") and current.extra.first == 1:
+		current.extra.cheer_start = clock
 	if current.extra.erase("victory_at"):
 		host.bgm.settle_battle()
 	if current.extra.get("story", false):
@@ -1711,6 +1714,7 @@ func begin_combat(group: int, from_inn := false):
 	var entering: bool = ui.mode == ui.Mode.ENCOUNTER
 	# 切入指令界面之前就确定是战斗，避免触控键先套用普通菜单的缩小布局。
 	start(false, true)
+	result_at_front = false
 	rush = false
 	stopping_rush = false
 	var scene: int = ui.wu.deploy() if ui.wu.active else _deploy_local(group)
@@ -2404,6 +2408,7 @@ func _story_victory_without_rewards() -> bool:
 
 
 func settle():
+	result_at_front = on_front_line
 	rush = false
 	stopping_rush = false
 	if ui.wu.active:
@@ -2509,6 +2514,11 @@ func show_result():
 
 
 func open_result(extra := {}):
+	# 正常战果和东征的真正胜负才转身。限时收兵、放行和于吉两阵间的转场不庆祝。
+	var won: bool = fight.ended == "win" and (fight.result_codes.has(0x3b) or (ui.wu.active and ui.wu.wave != "07A"))
+	if won or fight.ended == "lose":
+		extra.victor = 0 if won else 1
+		extra.cheer_start = clock
 	pages.clear()
 	go("result", "", [], Callable(), extra)
 

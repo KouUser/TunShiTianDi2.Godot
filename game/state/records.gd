@@ -237,7 +237,7 @@ func valid(record) -> bool:
 		return false
 	if not record.get("time") is String or not record.get("late") is bool:
 		return false
-	if not _valid_route(record):
+	if not _valid_route(record) or not Migration.prepare_route(host, record, false):
 		return false
 	var state = record.get("state")
 	if not state is Dictionary:

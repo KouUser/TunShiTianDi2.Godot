@@ -4,7 +4,7 @@
 
 从徐州大殿出发，过五关、访卧龙、战赤壁，直到北伐中原。看完主线片尾，保存并读入通关档，还能在洛阳接下东征军令。
 
-**[Windows x64 下载](https://github.com/Quantum-Links/TunShiTianDi2.Godot/releases/download/v1.0.1/TunShiTianDi2-HD2D-v1.0.1-Windows-x64.zip)**　｜　**[安卓 ARM64 下载](https://github.com/Quantum-Links/TunShiTianDi2.Godot/releases/download/v1.0.1/TunShiTianDi2-HD2D-v1.0.1-Android.apk)**　｜　[版本说明和 SHA-256 校验文件](https://github.com/Quantum-Links/TunShiTianDi2.Godot/releases/tag/v1.0.1)
+**[Windows x64 下载](https://github.com/Quantum-Links/TunShiTianDi2.Godot/releases/download/v1.0.3/TunShiTianDi2-HD2D-v1.0.3-Windows-x64.zip)**　｜　**[安卓 ARM64 下载](https://github.com/Quantum-Links/TunShiTianDi2.Godot/releases/download/v1.0.3/TunShiTianDi2-HD2D-v1.0.3-Android.apk)**　｜　[版本说明和 SHA-256 校验文件](https://github.com/Quantum-Links/TunShiTianDi2.Godot/releases/tag/v1.0.3)
 
 [安装与存档](#安装与存档) · [操作和设置](#操作和设置) · [探索与战斗](#探索与战斗) · [运行源码](#运行源码) · [构建与验证](docs/BUILD.md) · [第一代](https://github.com/Quantum-Links/TunShiTianDi.Godot)
 
@@ -18,12 +18,12 @@
 
 | 平台 | 安装方法 |
 | --- | --- |
-| Windows 64 位 | 下载带 `Windows-x64` 的 ZIP，完整解压后运行 `吞食天地2诸葛孔明传-1.0.1.exe`。同名的 `.pck` 必须和程序放在一起。 |
+| Windows 64 位 | 下载带 `Windows-x64` 的 ZIP，完整解压后运行 `吞食天地2诸葛孔明传-1.0.3.exe`。同名的 `.pck` 必须和程序放在一起。 |
 | Android 7.0 及以上的 ARM64 设备 | 下载带 `Android` 的 APK，按系统提示安装，桌面名称为“诸葛孔明传”。正式版包名为 `com.quantumlinks.tunshitiandi2`，与“孔明传·验证”分开保存数据。 |
 
-游戏内版本显示为 **1.0.1**，对应 [v1.0.1 发布页](https://github.com/Quantum-Links/TunShiTianDi2.Godot/releases/tag/v1.0.1)。直接游玩请选择上述安装包。发布页的 Source code 是开发工程。
+游戏内版本显示为 **1.0.3**，对应 [v1.0.3 发布页](https://github.com/Quantum-Links/TunShiTianDi2.Godot/releases/tag/v1.0.3)。直接游玩请选择上述安装包。发布页的 Source code 是开发工程。
 
-- 行军中可保存或读取进度，共 15 个存档位。去役所记录时，先听取距离下一级所需的经验，再确认保存。
+- 行军中可保存或读取进度，共 15 个存档位。覆盖已有记录时默认选中「取消」，向下选「确定」再按确认键即可覆盖。去役所记录时，先听取距离下一级所需的经验，再确认保存。
 - Windows 更新前先退出游戏。如果程序旁有 `fc2` 文件夹，请完整保留。默认用户目录为 `%APPDATA%\Godot\app_userdata\诸葛孔明传 · 地图预览\fc2`。
 - 安卓更新时请保留已安装的正式版并使用同签名的新版本覆盖安装。卸载或清除应用数据可能丢失存档。
 
@@ -53,6 +53,8 @@
 
 ## 探索与战斗
 
+- **批量卖出**　在道具店或武器店选择同一格的多件物品。左右调整数量，长按快调，从 1 按左可选到最多。核对总价后，上下选择「卖出」并确认。默认选中「取消」。
+- **编成所调将**　让武将离队时，装备和背包道具会一并放回辎重。再编入时自动穿戴适合他的最强装备，道具可按需从辎重取回。灭吴之战的营地也适用。
 - **掉宝预览**　在战斗中选择「部将」，再选敌人查看掉落物品和概率。同队敌将可左右切换。取得传国玉玺后全队生效，标有“玉玺×2”的概率已计入加成。每场随机掉落最多一件。
 - **隐藏的无限信**　拿到信后，回郑玄家多与他交谈，留意身旁出现的人。原件仍交给袁绍。按提示到各处递信，可邀请 14 名武将加入或归队。
 - **武将图鉴**　招募武将或在战斗中获胜即可逐步收录。打开行军菜单的「图鉴」，查看属性、装备、计策和阵法。
@@ -86,7 +88,7 @@
 
 ## 运行源码
 
-**掌机画面适配（源码更新，尚未包含在 v1.0.1 安装包中）**　1∶1、4∶3 和 3∶2 屏幕会重新排布行军菜单、对白和战斗指令。战斗双方的满兵力条各占屏宽四分之一，保留原有 64 格刻度。默认镜头下，行军队长与战斗站姿使用相同的显示倍率。Windows 默认窗口放不下时会自动适配可用桌面。
+**掌机画面适配**　1∶1、4∶3 和 3∶2 屏幕会重新排布行军菜单、对白和战斗指令。战斗双方的满兵力条各占屏宽四分之一，保留原有 64 格刻度。默认镜头下，行军队长与战斗站姿使用相同的显示倍率。Windows 默认窗口放不下时会自动适配可用桌面。
 
 安装 **Godot 4.8 stable 标准版**，导入根目录的 `project.godot`，等待首次导入完成后按 F5。运行所需的地图、字库和声音数据已在工程内，无需另找卡带文件。
 

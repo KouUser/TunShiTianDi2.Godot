@@ -5,20 +5,26 @@ const HU_LETTER := 0x70
 
 
 # 在切换当前队伍之前校验整条路线，避免读到一半才发现地图坐标不合法。
-static func prepare_route(host, record: Dictionary) -> bool:
+# 存档列表、轮换备份和写入时只校验，正式读取时才把旧坐标写回副本。
+static func prepare_route(host, record: Dictionary, apply := true) -> bool:
 	var previous := ""
 	for point in record.trail + [record.at]:
 		# 只改从陈仓进入的大殿。南安和长安仍然共用 $96。
-		if previous == "8F" and point[0] == "96":
-			point[0] = "95"
-		previous = point[0]
-		var entry: Dictionary = host.maps[host.by_code[point[0]]]
-		if point[0] == "67":
-			var old_origin := int(record.get("maze_origin", 224))
-			point[1] += (old_origin - int(entry.origin[0])) * TILE_SIZE
+		var code: String = "95" if previous == "8F" and point[0] == "96" else point[0]
+		previous = code
+		var entry: Dictionary = host.maps[host.by_code[code]]
+		var x: int = point[1]
+		if code == "67":
+			var old_origin = record.get("maze_origin", 224)
+			if not old_origin is int or old_origin not in [176, 224]:
+				return false
+			x += (old_origin - int(entry.origin[0])) * TILE_SIZE
 		var shape: Vector2i = host.map_library.images.image(entry.grid).get_size()
-		if point[1] >= shape.x * TILE_SIZE or point[2] >= shape.y * TILE_SIZE:
+		if x < 8 or x >= shape.x * TILE_SIZE or point[2] >= shape.y * TILE_SIZE:
 			return false
+		if apply:
+			point[0] = code
+			point[1] = x
 	return true
 
 

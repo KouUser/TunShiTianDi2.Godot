@@ -768,16 +768,28 @@ func sale_price(k: int) -> int:
 	return item(k).price * 192 / 256
 
 
-func sell(id: int, index: int, worn := false) -> String:
+func sale_limit(price: int, quantity: int) -> int:
+	var remaining: int = GOLD_MAX - state.gold
+	if price <= 0 or remaining <= 0:
+		return 0
+	# 批量只收能付足全价的件数。余额不足一件时，仍允许按原规则单卖到上限。
+	return mini(quantity, maxi(1, remaining / price))
+
+
+func sell(id: int, index: int, worn := false, count := 1) -> String:
 	var stock: Array = (loadout(id) if worn else bag(id)) if id else state.armory
-	var money := sale_price(stock[index][0])
-	if money <= 0:
+	if index < 0 or index >= stock.size() or count < 1 or count > stock[index][1]:
+		return "道具数量不足"
+	var price := sale_price(stock[index][0])
+	if price <= 0:
 		return "不能出售"
-	money = mini(money, GOLD_MAX - state.gold)
-	if money <= 0:
+	if state.gold >= GOLD_MAX:
 		return "金钱已满"
-	state.gold = mini(GOLD_MAX, state.gold + money)
-	take(stock, index)
+	if count > sale_limit(price, stock[index][1]):
+		return "金钱将超出上限"
+	var money := mini(price * count, GOLD_MAX - state.gold)
+	state.gold += money
+	take(stock, index, count)
 	return "获得 %d 金" % money
 
 

@@ -194,7 +194,21 @@ func _sample_action(view: BattleFrame, combat, siege) -> void:
 		view.advance = clampf((ui.timer - ui.playback_duration()) / ui.basic_duration(), 0., 1.)
 
 
+# 日版 $A1E0–$A25F：胜方存活者朝向正面，120 帧内每 8 帧同步换步。
+# 不阻塞确认键。提前翻页或播完后停在最后一帧，升级、掉落页不重播。
+func _victory_pose(side: int) -> int:
+	if p.id != "result" or p.extra.get("victor", -1) != side:
+		return -1
+	if p.extra.first > 1:
+		return 1
+	if p.has("text_length"):
+		return -1
+	var ticks := clampi(floori((ui.clock - p.extra.cheer_start) * 60. + .00001), 0, 120)
+	return (ticks / 8) & 1
+
+
 func _draw_side(view: BattleFrame, side: int, chosen: Dictionary, target: Dictionary) -> void:
+	var victory_pose := _victory_pose(side)
 	var combat = ui.fight
 	var stage = ui.ui.battlefield
 	var siege = ui.ui.siege
@@ -271,14 +285,15 @@ func _draw_side(view: BattleFrame, side: int, chosen: Dictionary, target: Dictio
 			unit.erase("fallen_span")
 		if show_side:
 			view.occupied |= 1 << slot
+		var cheering: bool = victory_pose >= 0 and hp > 0
 		stage.place(
 			slot,
 			_unit_sheet(unit),
 			Vector2(x + 24, y + 48),
-			4 + view.tick,
+			victory_pose if cheering else 4 + view.tick,
 			attacker,
 			-1 if standing else unit.id,
-			view.scene and siege.turned(slot),
+			not enemy if cheering else (view.scene and siege.turned(slot)),
 			unit.get("wu_shadow", false)
 		)
 		if p.id == "target":
@@ -312,9 +327,12 @@ func _unit_x(
 		x += siege.leader_offset() if view.scene else 16
 	# FC 总攻左右 OAM 起点为 104、136，脚点中心为 112、144。
 	# 按 256 宽的相对位置展开到 1280 宽。致命一击显示前也留在前线。
+	var keep_front: bool = ui.result_at_front and (
+		(p.id == "result" and p.extra.has("victor"))
+		or (p.id == "battle_text" and p.extra.get("event") in ["victory", "loss"])
+	)
 	var rushing: bool = (
-		ui.on_front_line
-		and view.action
+		((ui.on_front_line and view.action) or keep_front)
 		and (combat.fielded(unit) or combat.changes.get(slot, 0) < 0)
 		and not (enemy and combat.fixed == 29)
 	)
