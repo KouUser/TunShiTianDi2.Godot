@@ -1312,7 +1312,7 @@ func _draw_record(data: Dictionary, y: int) -> void:
 	if data.get("from_backup", false):
 		label += " [备份]"
 	text(439, y + 21, 420, label, 24, GOLD if data.get("from_backup", false) else DIM)
-	text(878, y + 21, 256, data.time.left(16), 27, DIM, 2)
+	text(878, y + 21, 256, data.time.left(19), 26, DIM, 2)
 	var stride := mini(132, 984 / state.order.size())
 	for index in state.order.size():
 		var id: int = state.order[index]
