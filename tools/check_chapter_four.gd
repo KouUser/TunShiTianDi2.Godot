@@ -387,6 +387,52 @@ func finish_crossing(target: Vector2i):
 	check((app.bgm.current_track == 0x12) == c.ferry.chibi, "map or fleet track")
 
 
+func check_chaisang_bank():
+	# 从江夏到柴桑，靠岸后一直按住下，直到走完岸上第二格。
+	var port: Vector2i = c.ferry.PORTS[0]
+	var world: String = c.code
+	var depth: int = app.history.size()
+	check(c.ferry.sailing and c.ferry.number == 10, "board at Jiangxia")
+	for tick in 2100:
+		if c.ferry.waiting:
+			break
+		c.advance_ferry(1. / 60.)
+	check(c.ferry.waiting and cell() == port + Vector2i.UP, "wait at Chaisang berth")
+	if failures:
+		return
+	# 只在本场景模拟 1.0.1 的旧门表，不能改共享地图或依赖新版数据已删除入口。
+	var original: Dictionary = app.doors
+	app.doors = original.duplicate()
+	for x in [304, 305]:
+		app.doors[Vector2i(x, 1240)] = [x, 1240, "R103-14", 24, 29, 1]
+	Input.action_press("ui_down")
+	for tick in 60:
+		if not c.ferry.sailing:
+			break
+		app._process(1. / 60.)
+	check(c.code == world and cell() == port and not c.ferry.sailing, "land at Chaisang pier")
+	check(app.bgm.current_track != 0x12, "leave ship music")
+	for distance in [1, 2]:
+		for tick in 8:
+			app._process(1. / 60.)
+		check(c.code == world and cell() == port + Vector2i.DOWN * distance, "hold down on bank")
+	Input.action_release("ui_down")
+	if not failures:
+		walk(Vector2i.RIGHT)
+		check(c.code == world and cell() == port + Vector2i(1, 2), "walk east past old entrance")
+	app.doors = original
+	check(app.history.size() == depth and app.pending.is_empty(), "no camp entrance on bank")
+	var at := port + Vector2i(1, 2)
+	var steps := [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.LEFT, Vector2i.UP]
+	for d: Vector2i in steps:
+		if failures:
+			return
+		walk(d)
+		at += d
+		check(c.code == world and cell() == at and not ui.busy(), "walk past Chaisang pier " + str(at))
+		check(app.history.size() == depth and app.pending.is_empty(), "no camp entrance on bank")
+
+
 func flow():
 	# —— 开局注入：第三章博望大捷、孔明留守 ——
 	inject([2, 3, 7, 9, 11, 12], 99)
@@ -535,12 +581,16 @@ func flow():
 	app.backtrack()
 	go(245, 209)
 	walk(Vector2i.DOWN)
-	finish_crossing(c.ferry.PORTS[0])
+	check_chaisang_bank()
+	if failures:
+		return
 	# 与孙权、三位将领逐一对话，三问按玩家选择的次序回答。
 	go(311, 228)
+	check(c.code == "37", "enter Chaisang through its city gate")
 	go(22, 8)
 	check(c.code == "3A", "Chaisang court")
 	talk(7, 5)
+	check("孙权：" in "\n".join(ui.pages), "Sun Quan speaks after Lu Su introduces the party")
 	talk(9, 7)
 	check(
 		f.s.flags.get("arrows_heard", false) and "\f".join(ui.pages) == c.text_for("23b"),

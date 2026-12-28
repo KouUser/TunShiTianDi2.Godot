@@ -1,6 +1,5 @@
 extends "res://tools/check_system.gd"
 ## 按实际方向、取消、手柄轴和绘制出的点击区域走菜单。所有资料只在本次测试内存里。
-const Hit = preload("res://game/ui/field_input.gd").Hit
 var render := false
 
 
@@ -24,20 +23,6 @@ func draw(screen := ""):
 	await RenderingServer.frame_post_draw
 	if not screen.is_empty():
 		await snap(screen)
-
-
-func tap_point(index: int, value := -1):
-	await draw()
-	for area in field.areas:
-		if area[1] != index or (value >= 0 and (area.size() < 3 or area[2] != value)):
-			continue
-		var event := InputEventScreenTouch.new()
-		event.pressed = true
-
-		event.position = field.get_global_transform() * area[0].get_center()
-		field.input_event(event)
-		return
-	check(false, "missing hit %d/%d on %s" % [index, value, field.current.id])
 
 
 func cursor(page: String, index: int):
@@ -125,10 +110,7 @@ func team_check():
 		choose(0)
 	check(field.current.extra.waiting.is_empty() and field.s.order == original, "unchanged order")
 	await draw("order_done")
-	if render:
-		await tap_point(0)
-	else:
-		key(KEY_Z)
+	ui.touch_key(KEY_ENTER, false)
 	check(ui.mode == ui.Mode.FIELD, "finish order without another edit")
 	field.open_commands()
 	choose(0)
@@ -159,10 +141,11 @@ func team_check():
 	cursor("members", 1)
 	choose(0)
 	if render:
-		await tap_point(Hit.NEXT_PAGE)
-		check(field.current.extra.id == 2, "next wearer by tap")
-		await tap_point(Hit.PREVIOUS_PAGE)
-		check(field.current.extra.id == 1, "previous wearer by tap")
+		ui.touch_key(KEY_DOWN, false)
+		ui.touch_key(KEY_RIGHT, false)
+		check(field.current.extra.id == 2, "next wearer by pad")
+		ui.touch_key(KEY_LEFT, false)
+		check(field.current.extra.id == 1, "previous wearer by pad")
 	field.s.armory.clear()
 	var swords := 0
 	for k in range(8, 84):
@@ -183,9 +166,9 @@ func team_check():
 	cursor("wear", 6)
 	await draw("equip_end")
 	if render:
-		await tap_point(Hit.PREVIOUS_PAGE)
+		ui.touch_key(KEY_LEFT, false)
 		cursor("wear", 1)
-		await tap_point(Hit.NEXT_PAGE)
+		ui.touch_key(KEY_RIGHT, false)
 		cursor("wear", 6)
 	field.close()
 
@@ -235,9 +218,9 @@ func lists_check():
 	cursor("withdraw", 8)
 	await draw("warehouse_last")
 	if render:
-		await tap_point(Hit.NEXT_PAGE)
+		ui.touch_key(KEY_RIGHT, false)
 		cursor("withdraw", 0)
-		await tap_point(Hit.PREVIOUS_PAGE)
+		ui.touch_key(KEY_LEFT, false)
 		cursor("withdraw", 8)
 	key(KEY_Z)
 	key(KEY_X)
@@ -258,12 +241,9 @@ func arts_check():
 	choose(4)
 	await draw("field_arts")
 	for i in 2:
-		if render:
-			await draw()
-			check(field.areas.size() == 2, "two tappable arts")
-			await tap_point(i)
-		else:
-			choose(i)
+		if field.current.pos != i:
+			ui.touch_key(KEY_DOWN, false)
+		ui.touch_key(KEY_ENTER, false)
 		check(
 			(
 				field.current.id == "magic"
@@ -333,18 +313,19 @@ func battle_check():
 	key(KEY_RIGHT)
 	check(field.current.extra.units[field.current.pos].get("all", false), "target entire team")
 	await dock_check("all_targets")
-	if render and ui.touch.visible:
-		var point: Vector2 = field.get_global_transform() * field.Painter.ALL_TARGETS.get_center()
+	if render:
 		var pad = ui.touch
-		check(not pad._captures(point, pad._hit(point)), "all-targets button outside B center")
-		for pressed in [true, false]:
-			var event := InputEventScreenTouch.new()
-			event.position = point
-			event.pressed = pressed
-			Input.parse_input_event(event)
-			Input.flush_buffered_events()
-			await process_frame
-		check(field.current.id == "action" and field.fight.plans.size() == 1, "one all-target plan per tap")
+		var enabled: bool = pad.visible
+		pad.hide()
+		var event := InputEventScreenTouch.new()
+		event.position = field.get_global_transform() * field.paint.all_targets_rect().get_center()
+		for down in [true, false]:
+			event.pressed = down
+			app._input(event)
+		pad.visible = enabled
+		check(field.current.id == "target" and field.fight.plans.is_empty(), "direct tap cannot cast")
+		ui.touch_key(KEY_ENTER, false)
+		check(field.current.id == "action" and field.fight.plans.size() == 1, "one plan per A")
 	key(KEY_X)
 	check(field.fight.plans.is_empty() and field.s.spent == 0, "cancel before casting")
 	field.battle_root()
@@ -359,7 +340,7 @@ func battle_check():
 	cursor("spell", 5)
 	await dock_check("partial_grid")
 	if render:
-		check(field.areas.map(func(a): return a[1]) == [0, 1, 5], "holes have no hidden hit areas")
+		check(range(field.current.rows.size()).filter(func(i): return field.MenuInput.grid_enabled(field, field.current, i)) == [0, 1, 5], "empty cells cannot be selected")
 	key(KEY_UP)
 	cursor("spell", 1)
 	key(KEY_LEFT)
@@ -387,7 +368,7 @@ func battle_check():
 	cursor("battle", 4)
 	await dock_check("duel")
 	if render:
-		check(field.areas.map(func(a): return a[1]) == [0, 4], "duel commands")
+		check(range(field.current.rows.size()).filter(func(i): return field.MenuInput.grid_enabled(field, field.current, i)) == [0, 4], "duel commands")
 	check(field.fight.plans.is_empty() and field.s.spent == 0, "inspection never spends points")
 
 

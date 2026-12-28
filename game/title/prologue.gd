@@ -61,7 +61,6 @@ func attach(surface: Control, box: DialogueBox = null) -> void:
 		picture.region_enabled = true
 		picture.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		picture.texture = texture
-		picture.position = Vector2(384, 68)
 		picture.scale = Vector2(4, 4)
 		picture.material = ShaderMaterial.new()
 		picture.material.shader = preload("res://game/title/prologue.gdshader")
@@ -80,12 +79,25 @@ func attach(surface: Control, box: DialogueBox = null) -> void:
 		surface.move_child(dialogue, 1)
 		dialogue.setup_skin(surface.ink)
 	dialogue.show()
+	fit_picture()
 	if not body.is_empty():
 		dialogue.present(body, "", null)
 		dialogue.print_to(0 if moving else revealed)
 		if not moving and revealed >= body.length() and entry.arrow:
 			dialogue.blink = blink
 			dialogue.tick(0.)
+
+
+func fit_picture() -> void:
+	if not picture:
+		return
+	# 宽屏保持原有落位，窄屏把插画放在屏顶和对白上沿之间。插画倍率不变。
+	var surface: Control = picture.get_parent()
+	var ratio := surface.get_global_transform().get_scale().y
+	var top := surface.get_global_transform().origin.y
+	var space := dialogue.panel_rect().position.y - FRAME.y * picture.scale.y
+	var center_y := (space - top / ratio) * .5
+	picture.position = Vector2(384., clampf(center_y, 68., 68. + top / ratio))
 
 
 func start(app, instant: bool, done: Callable):

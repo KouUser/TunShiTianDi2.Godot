@@ -7,13 +7,13 @@ class DisplayProbe:
 	var soldiers := []
 	var bars_shown := []
 
-	func battle_label(x: int, y: int, value, pt: int, ink: Color, align: int):
+	func battle_label(x: int, y: int, value, pt: int, ink: Color, align: int, room: int):
 		if pt == 27:
 			soldiers.append(int(value))
-		super.battle_label(x, y, value, pt, ink, align)
+		super.battle_label(x, y, value, pt, ink, align, room)
 
 	func gauge(rect: Rect2, fraction: float, ink: Color, enemy := false, edge := 0., marks := 0):
-		if rect.size == Vector2(GAUGE_WIDTH, GAUGE_HEIGHT) and marks == GAUGE_MARKS:
+		if rect.size == Vector2(ui.ui.battlefield.gauge_width, GAUGE_HEIGHT) and marks == GAUGE_MARKS:
 			bars_shown.append(roundi(64. * fraction))
 		super.gauge(rect, fraction, ink, enemy, edge, marks)
 

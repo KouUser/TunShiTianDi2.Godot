@@ -1,5 +1,5 @@
 extends RefCounted
-## 非负编号表示菜单行，负编号由绘制和输入两端共同使用。
+## 实体键和虚拟键共用菜单导航。原生触点只由虚拟按键层处理。
 const DEFAULT_KEYS := [KEY_W, KEY_S, KEY_A, KEY_D, KEY_Z, KEY_X]
 const DEFAULT_PAD := [
 	JOY_BUTTON_DPAD_UP,
@@ -10,20 +10,8 @@ const DEFAULT_PAD := [
 	JOY_BUTTON_B
 ]
 const BASE_KEYS := [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_ENTER, KEY_X]
+const DIRECTIONS := [&"ui_up", &"ui_down", &"ui_left", &"ui_right"]
 
-enum Hit {
-	BACK = -1,
-	NEXT_PAGE = -2,
-	PREVIOUS_PAGE = -3,
-	NEXT = -4,
-	PREVIOUS = -5,
-	DECREASE = -6,
-	BAG_GROUP = -7,
-	BAG_ENTRY = -8,
-	BAG_PAGE = -9,
-	MARKET_TAB = -10,
-	ACCEPT = -11,
-}
 const TWO_COLUMNS := ["battle", "action", "spell", "consume"]
 const VERTICAL := [KEY_W, KEY_S, KEY_UP, KEY_DOWN]
 const HORIZONTAL := [KEY_A, KEY_D, KEY_LEFT, KEY_RIGHT]
@@ -62,89 +50,23 @@ static func reserved_key(code: int) -> bool:
 	return code == 0 or code in RESERVED_KEYS or (code >= KEY_F1 and code <= KEY_F12)
 
 
-# 游戏只接受键盘、手柄与设备的原生触点。所有入口都在交给 GUI 前过滤。
+static func sync_pad_directions(pad: Array) -> void:
+	# 行军和自由镜头还会读取 Godot 的方向动作。只替换手柄按钮，保留方向键和左摇杆。
+	for i in DIRECTIONS.size():
+		var action: StringName = DIRECTIONS[i]
+		var button := InputEventJoypadButton.new()
+		button.device = -1
+		button.button_index = pad[i]
+		if InputMap.action_has_event(action, button):
+			continue
+		for event in InputMap.action_get_events(action):
+			if event is InputEventJoypadButton:
+				InputMap.action_erase_event(action, event)
+		InputMap.action_add_event(action, button)
+
+
 static func supported(event: InputEvent) -> bool:
-	if event is InputEventScreenTouch or event is InputEventScreenDrag:
-		return event.device != InputEvent.DEVICE_ID_EMULATION
 	return event is InputEventKey or event is InputEventJoypadButton or event is InputEventJoypadMotion
-
-
-static func tap(event: InputEvent) -> bool:
-	return (
-		event is InputEventScreenTouch
-		and event.device != InputEvent.DEVICE_ID_EMULATION
-		and event.pressed
-		and not event.canceled
-	)
-
-
-# 存档在抬手时才点选。按下就打开确认框会把翻页误判为覆盖、读取或删除。
-static func slot_touch(field, event: InputEvent) -> bool:
-	if not (event is InputEventScreenTouch or event is InputEventScreenDrag):
-		return false
-	var data: Dictionary = field.current.extra
-	var point: Vector2 = field.get_global_transform().affine_inverse() * event.position
-	if event is InputEventScreenTouch and event.pressed and not event.canceled:
-		if not data.has("finger") and Rect2(112, 9, 1056, 702).has_point(point):
-			field.menu_pad.stop()
-			data.finger = event.index
-			data.start = point
-			data.dragged = false
-		return true
-	if data.get("finger", -1) != event.index:
-		return true
-	var delta: Vector2 = point - data.start
-	if delta.length() > 18.:
-		data.dragged = true
-	if event is InputEventScreenTouch:
-		data.erase("finger")
-		if not event.canceled:
-			if absf(delta.y) >= 48. and absf(delta.y) > absf(delta.x):
-				field.turn_page(1 if delta.y < 0. else -1)
-			elif not data.dragged:
-				touch_at(field, event.position)
-	return true
-
-
-static func touch_at(field, position: Vector2) -> void:
-	var point: Vector2 = field.get_global_transform().affine_inverse() * position
-	for area in field.areas:
-		if area[0].has_point(point):
-			_activate(field, area)
-			return
-
-
-static func _activate(field, area: Array) -> void:
-	var index: int = area[1]
-	match index:
-		Hit.MARKET_TAB:
-			field.market_tab(area[2])
-		Hit.BAG_GROUP:
-			field.packs.choose_group(area[2])
-		Hit.BAG_ENTRY:
-			field.packs.choose_entry(area[2])
-		Hit.BAG_PAGE:
-			if field.current.id == "packs":
-				field.packs.choose_group(field.current.pos)
-			field.packs.navigate(KEY_PAGEDOWN if area[2] > 0 else KEY_PAGEUP)
-		Hit.DECREASE:
-			field.adjust(area[2], -1)
-		Hit.NEXT_PAGE:
-			field.turn_page(1)
-		Hit.PREVIOUS_PAGE:
-			field.turn_page(-1)
-		Hit.NEXT:
-			field.move_cursor(1)
-		Hit.PREVIOUS:
-			field.move_cursor(-1)
-		Hit.ACCEPT:
-			field.accept()
-		_:
-			if index < 0:
-				field.back()
-			else:
-				field.current.pos = index
-				field.accept()
 
 
 static func keyboard(field, key: int, repeated: bool) -> void:
@@ -214,7 +136,7 @@ static func _inspect_side(field, side: int) -> void:
 	field.queue_redraw()
 
 
-# 绘制、手柄、触屏共用可选格。保留原版留空的格子和单挑规则。
+# 绘制和导航共用可选格。保留原版留空的格子和单挑规则。
 static func grid_enabled(field, page: Dictionary, i: int) -> bool:
 	if i < 0 or i >= page.rows.size() or page.rows[i] == "":
 		return false

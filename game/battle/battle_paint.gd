@@ -7,6 +7,8 @@ const GAUGE_MARKS := 8 * 8
 const GAUGE_UNIT := 4
 const GAUGE_WIDTH := GAUGE_MARKS * GAUGE_UNIT
 const GAUGE_HEIGHT := 21
+const GAUGE_OFFSET := 3
+const GAUGE_EDGE := 3
 const GAUGE_LEFT := 312
 const GAUGE_GAP := 1280 - 2 * (GAUGE_LEFT + GAUGE_WIDTH)
 const LABEL_WIDTH := 144
@@ -53,6 +55,8 @@ var _dialogue_run: Chinese.PixelRun
 var _dialogue_scale := 1.
 var _dialogue_origin := Vector2.ZERO
 var _dialogue_ratio := 0.
+var _dialogue_x := 0.
+var _dialogue_handheld := false
 var _report_text := ""
 var _report_language := ""
 var _report_story := false
@@ -83,11 +87,11 @@ static func gauge_steps(hp: int, tier: int) -> int:
 	return clampi((hp + step - 1) / step, 0, GAUGE_MARKS)
 
 
-func battle_label(x: int, y: int, value, pt: int, ink: Color, align: int):
+func battle_label(x: int, y: int, value, pt: int, ink: Color, align: int, room: int):
 	var offset := 3 if ui.pixel else 1
 	for d in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
-		text(x + d.x * offset, y + d.y * offset, LABEL_WIDTH, value, pt, INK_EDGE, align)
-	text(x, y, LABEL_WIDTH, value, pt, ink, align)
+		text(x + d.x * offset, y + d.y * offset, room, value, pt, INK_EDGE, align)
+	text(x, y, room, value, pt, ink, align)
 
 
 const BATTLE_SLOTS_PER_SIDE := 5
@@ -125,7 +129,7 @@ func battle() -> void:
 	stage.update_scene(combat, ui.clock, opening, 1. - view.advance if view.action else -1.)
 	stage.weather.play_sounds(stage, combat, ui.host.sfx)
 	var swing = stage.strike
-	swing.sample(combat, view.action, 1. - view.advance, view.event_tick, ui.on_front_line)
+	swing.sample(combat, view.action, 1. - view.advance, view.event_tick, ui.on_front_line, ui.timer)
 	if siege.empty_field or combat.fixed == 32:
 		stage.show_units(0)
 		stage.fire.present(view.feet, 0, 0., false)
@@ -202,13 +206,18 @@ func _draw_side(view: BattleFrame, side: int, chosen: Dictionary, target: Dictio
 		advance_row = clampf((ui.ambush_tick() - p.extra.ambush[1]) / 12., 0., 1.)
 	var show_side: bool = combat.playback.shown(side, combat.buffs[side].form, view.event_tick)
 	var above_end := 0
+	# 出招、阴影、计策和触点均使用本排的脚点。
+	var extra: int = stage.head_extra
 	for unit in combat.sides[side]:
-		var y: int = 117 + 84 * unit.slot
+		var y: int = stage.row_y(unit.slot)
 		var slot: int = side * BATTLE_SLOTS_PER_SIDE + unit.slot
 		var attacker: bool = view.action and not combat.story_page and is_same(unit, combat.actor)
 		var struck: bool = swing.active and is_same(unit, combat.victim)
 		var x := _unit_x(view, unit, side, slot, is_same(chosen, unit), attacker, advance_row)
 		var footing: int = unit.get("fallen_x", x)
+		if unit.has("fallen_span") and unit.fallen_span != stage.span:
+			# 倒地后切换窗口比例时，保留相对战场中心的位置，不反复取整。
+			footing = 616 + roundi((footing - 616.) * stage.span / unit.fallen_span)
 		if (
 			not combat.fielded(unit)
 			or (view.action and view.advance > .55 and combat.changes.get(slot, 0) > 0)
@@ -218,8 +227,9 @@ func _draw_side(view: BattleFrame, side: int, chosen: Dictionary, target: Dictio
 			swing.position = Vector2(x + 24, y)
 			swing.hit_frame(false, mini(13, int((1. - view.advance) * 14.)), enemy)
 		if struck:
-			x += swing.recoil * 3
+			# 总攻时受击动作与命中图同时出现，命中图留在落点。
 			swing.position = Vector2(x + 24, y)
+			x += swing.recoil * 3
 		elif view.action and combat.playback.spell_impact >= 0 and combat.changes.get(slot, 0) < 0:
 			# 全体计策只采样一次抖动，所有实际失兵的阵位同时响应。
 			x += swing.recoil * 3
@@ -240,7 +250,9 @@ func _draw_side(view: BattleFrame, side: int, chosen: Dictionary, target: Dictio
 				var progress: float = swing.number_progress if struck else 1. - view.advance / .55
 				if not struck and combat.playback.scripted and combat.playback.change_at >= 0:
 					progress = (view.event_tick - combat.playback.change_at) / 30.
-				_draw_damage_number(center, y, delta, progress, enemy, above_end if unit.slot > 0 else -1)
+				_draw_damage_number(
+					center, y - extra, delta, progress, enemy, above_end if unit.slot > 0 else -1
+				)
 		var standing: bool = (
 			hp > 0
 			or unit.get("zero_active", false)
@@ -250,10 +262,13 @@ func _draw_side(view: BattleFrame, side: int, chosen: Dictionary, target: Dictio
 		# 以画面已结算的兵力驱动姿势。连击的最后一击落下才倒地，复活同样跟随读数。
 		# 记录倒地时的脚点，排除瞬时受击抖动。退出总攻、变阵和选中复活目标均不挪动。
 		if not standing:
-			unit.fallen_x = footing
+			if not unit.has("fallen_x"):
+				unit.fallen_x = footing
+				unit.fallen_span = stage.span
 			x = footing
 		elif unit.has("fallen_x"):
 			unit.erase("fallen_x")
+			unit.erase("fallen_span")
 		if show_side:
 			view.occupied |= 1 << slot
 		stage.place(
@@ -289,9 +304,10 @@ func _unit_x(
 ) -> int:
 	var combat = ui.fight
 	var siege = ui.ui.siege
-	var swing = ui.ui.battlefield.strike
+	var stage = ui.ui.battlefield
+	var swing = stage.strike
 	var enemy := side == 1
-	var x: int = combat.playback.position(side, combat.buffs[side].form, unit.slot, view.event_tick) - 23
+	var x: int = combat.playback.position(side, combat.buffs[side].form, unit.slot, view.event_tick)
 	if chosen:
 		x += siege.leader_offset() if view.scene else 16
 	# FC 总攻左右 OAM 起点为 104、136，脚点中心为 112、144。
@@ -307,12 +323,16 @@ func _unit_x(
 		stride = 0.
 	elif attacker and combat.playback.scripted:
 		stride = combat.playback.item_stride(view.event_tick)
+	var front := 640 + roundi((roundi(8 * stride) - 16) * stage.span / 256.) - 24
 	if rushing:
-		x = (112 + roundi(8 * stride)) * 5 - 24
+		x = front
 	else:
-		x = (x + roundi(32 * stride)) * 3 + 256
+		var oam := x + roundi(32 * stride)
+		# 散开阵前排原点为 80、160；脚点取 16 像素画格的中点。
+		var fc_x: float = 640. + (oam + 8 - 128) * stage.span / 256. - 24.
+		x = roundi(lerpf((oam - 23) * 3 + 256, fc_x, stage.compact)) - stage.rank_offset
 		if advance_row > 0.:
-			x = roundi(lerpf(x, (112 + roundi(8 * stride)) * 5 - 24, advance_row))
+			x = roundi(lerpf(x, front, advance_row))
 	if enemy:
 		x = 1280 - 48 - x
 	return x
@@ -356,7 +376,9 @@ func _draw_damage_number(x: int, y: int, delta: int, progress: float, enemy: boo
 	if above_end >= 0:
 		# 两侧都从外沿起算。按实际显示的上一排兵力条避让，群体扣兵时不会压住刻度。
 		var half := 8 * number.length() + 3
-		var shoulder := (1280 - x if enemy else x) + maxi(48, 26 + half)
+		var shoulder: int = (
+			(1280 - x if enemy else x) + maxi(48, 26 + half) + ui.ui.battlefield.head_extra / 2
+		)
 		var inset := maxi(shoulder, above_end + 8 + half)
 		x = 1280 - inset if enemy else inset
 		y += 22
@@ -382,29 +404,37 @@ func _draw_unit_status(
 	view: BattleFrame, unit: Dictionary, y: int, hp: int, enemy: bool, standing: bool, selected: bool
 ) -> int:
 	var combat = ui.fight
-	var bar_x := 1280 - GAUGE_LEFT - GAUGE_WIDTH if enemy else GAUGE_LEFT
-	var label_x := bar_x + GAUGE_WIDTH + LABEL_GAP if enemy else bar_x - LABEL_WIDTH - LABEL_GAP
+	var stage = ui.ui.battlefield
+	var left: int = roundi(stage.gauge_left)
+	var width: int = roundi(stage.gauge_width)
+	var bar_x := 1280 - left - width if enemy else left
+	var gap: int = stage.label_gap
+	var room := LABEL_WIDTH
+	if ui.ui.touch.visible and ui.ui.touch.geometry.handheld():
+		room = mini(room, floori(left - gap - stage.inset - stage.span * .128))
+	var label_x := 1280 - left + gap if enemy else left - room - gap
 	var align := 0 if enemy else 2
 	if unit.battle_label:
 		var color := GOLD if view.inspecting and selected else (WHITE if standing else DIM)
+		var center: int = y + 24 - ui.ui.battlefield.head_extra / 2
 		battle_label(
-			label_x, y + 24, unit.battle_label, 32 if unit.get("wu_shadow", false) else 36, color, align
+			label_x, center, unit.battle_label, 32 if unit.get("wu_shadow", false) else 36, color, align, room
 		)
 	var digits := str(hp)
-	battle_label(label_x, y + 61, digits, 30 if ui.pixel else 27, WHITE, align)
+	battle_label(label_x, y + 61 + stage.foot_gap, digits, 30 if ui.pixel else 27, WHITE, align, room)
 	var ink: int = (0x21 if enemy else 0x25) + view.tier
 	if unit.id != Rift.LIN and army.officer(unit.id).terrain == combat.terrain:
 		ink = 0x28
 	var marks := gauge_steps(hp, view.tier)
 	gauge(
-		Rect2(bar_x, y + 51, GAUGE_WIDTH, GAUGE_HEIGHT),
+		Rect2(bar_x, y + 48 + GAUGE_OFFSET + stage.foot_gap, width, GAUGE_HEIGHT),
 		marks / float(GAUGE_MARKS),
 		Color(config.palette[ink]),
 		enemy,
-		3. if ui.pixel else 1.,
+		GAUGE_EDGE if ui.pixel else 1.,
 		GAUGE_MARKS
 	)
-	return GAUGE_LEFT + marks * GAUGE_UNIT
+	return left + ceili(marks * width / float(GAUGE_MARKS))
 
 
 func _draw_target_marker(
@@ -412,15 +442,20 @@ func _draw_target_marker(
 ) -> void:
 	var enemy := side == 1
 	var direction := -1 if enemy else 1
-	for choice in p.extra.units.size():
-		if is_same(p.extra.units[choice], unit):
-			# 查看、攻击和施计都能点到长条末端，左右半场的触摸范围不重叠。
-			hit(Rect2(640 if enemy else 148, y - 6, 492, 82), choice)
-			break
+	var extra: int = ui.ui.battlefield.head_extra
 	if is_same(unit, target) or (target.get("all", false) and target.side == side and standing):
-		ui.draw_texture_rect(
-			icons.BattleTarget, Rect2(x + 57 * direction, y, 48 if enemy else -48, 48), false
-		)
+		var marker := Rect2(x + (57 + extra / 2) * direction, y - extra / 2, 48 if enemy else -48, 48)
+		ui.draw_texture_rect(icons.BattleTarget, marker, false)
+
+
+func _portrait_left() -> int:
+	return maxi(163, roundi(ui.ui.battlefield.inset) + 48)
+
+
+func all_targets_rect() -> Rect2:
+	var rect := ALL_TARGETS
+	rect.position.x = minf(rect.position.x, 1280. - ui.ui.battlefield.inset - rect.size.x - 16.)
+	return rect
 
 
 func _draw_battle_panel(view: BattleFrame, chosen: Dictionary, target: Dictionary) -> void:
@@ -450,29 +485,40 @@ func _draw_battle_panel(view: BattleFrame, chosen: Dictionary, target: Dictionar
 		frame(349, DOCK_Y, 582, DOCK_H)
 		text(360, 584, 560, ("敌军" if target.side else "我军") + "　" + target.title, 32, GOLD, 1)
 		text(360, 655, 560, "上下选将　左右换边　确定查看", 26, WHITE, 1)
-		hit(Rect2(349, DOCK_Y, 582, DOCK_H), p.pos)
 		return
-	face(163, DOCK_Y, chosen.id, PORTRAIT_SIZE, true)
+	var stage = ui.ui.battlefield
 	var menu: Dictionary = ui.pages[-2] if p.id == "target" else p
+	var group: bool = p.id == "target" and p.extra.units.back().get("all", false)
 	if menu.id in ["battle", "action"]:
-		command_box(menu)
+		var has_hint: bool = not ui.info.is_empty()
+		var crowded: bool = has_hint and stage.span < 1120.
+		if not crowded:
+			face(_portrait_left(), DOCK_Y, chosen.id, PORTRAIT_SIZE, true)
+		var edge := command_box(menu, crowded)
+		if has_hint:
+			var width := mini(438, 1280 - ceili(stage.inset) - 16 - edge)
+			frame(edge, DOCK_Y, width, DOCK_H)
+			text(edge + 22, DOCK_Y + 81, width - 44, ui.info, 26, GOLD, 1)
 	else:
-		battle_list(menu)
-	if p.id == "target" and p.extra.units.back().get("all", false):
-		frame(ALL_TARGETS.position.x, ALL_TARGETS.position.y, ALL_TARGETS.size.x, ALL_TARGETS.size.y)
+		# 选定计策后，窄屏把列表让给施计者头像与「全体」，保留消耗及说明。
+		var selected: bool = group and stage.span < 1272.
+		if selected:
+			face(mini(_portrait_left(), 272), DOCK_Y, chosen.id, PORTRAIT_SIZE, true)
+		elif stage.span >= 1000.:
+			face(maxi(163, ceili(stage.inset) + 12), DOCK_Y, chosen.id, PORTRAIT_SIZE, true)
+		battle_list(menu, selected)
+	if group:
+		var all_rect := all_targets_rect()
+		frame(all_rect.position.x, all_rect.position.y, all_rect.size.x, all_rect.size.y)
 		text(
-			ALL_TARGETS.position.x + 9,
-			ALL_TARGETS.get_center().y,
-			ALL_TARGETS.size.x - 18,
+			all_rect.position.x + 9,
+			all_rect.get_center().y,
+			all_rect.size.x - 18,
 			"全体",
 			27,
 			GOLD if target.get("all", false) else WHITE,
 			1
 		)
-		hit(ALL_TARGETS, p.rows.size() - 1)
-	if ui.info and menu.id in ["battle", "action"]:
-		frame(811, DOCK_Y, 438, DOCK_H)
-		text(833, DOCK_Y + 81, 394, ui.info, 26, GOLD, 1)
 
 
 func unit_face(x: float, y: float, unit: Dictionary, edge: float, framed := true):
@@ -487,37 +533,51 @@ func unit_face(x: float, y: float, unit: Dictionary, edge: float, framed := true
 
 
 func show_captains(b, both: bool):
-	face(163, DOCK_Y, b.sides[0][0].id, PORTRAIT_SIZE, true)
+	face(_portrait_left(), DOCK_Y, b.sides[0][0].id, PORTRAIT_SIZE, true)
 	if both:
-		unit_face(1280 - 163 - PORTRAIT_SIZE, DOCK_Y, b.sides[1][0], PORTRAIT_SIZE)
+		unit_face(1280 - _portrait_left() - PORTRAIT_SIZE, DOCK_Y, b.sides[1][0], PORTRAIT_SIZE)
 
 
 func siege_messages(siege, chosen: Dictionary):
 	# $030 逐行报将，撤退时保留当前出令者头像。这两个窗口都自动消失。
-	if not chosen.is_empty() and siege.show_leader:
+	var show_face: bool = not chosen.is_empty() and siege.show_leader
+	if show_face:
 		var ratio: float = ui.ui.screen.scale.x
-		var corner := DialogueMetrics.snap(Vector2(163, DOCK_Y), ratio)
+		var corner := DialogueMetrics.snap(Vector2(_portrait_left(), DOCK_Y), ratio)
 		face(corner.x, corner.y, chosen.id, roundf(PORTRAIT_SIZE * ratio) / ratio, true)
 	var rows: PackedStringArray = siege.lines()
 	if rows.is_empty():
 		return
-	draw_dialogue_rows(rows)
+	draw_dialogue_rows(rows, -1, maxf(0., _portrait_left() + PORTRAIT_SIZE + 16. - 392.) if show_face else 0.)
 
 
-func draw_dialogue_rows(rows: PackedStringArray, visible_count := -1):
+func draw_dialogue_rows(rows: PackedStringArray, visible_count := -1, offset_x := 0.):
 	if rows.is_empty():
 		return
 	var font: Font = chinese.pixel_font() if ui.pixel else ui.get_theme_default_font()
 	var ratio: float = ui.ui.screen.scale.x
 	var density := minf(ratio, 1.)
 	var points := PIXEL_SIZE if ui.pixel else maxi(1, roundi(30. * density))
-	if _dialogue_font != font or rows != _dialogue_rows or _dialogue_ratio != ratio:
+	var handheld: bool = ui.ui.battlefield.span <= 1152.
+	if (
+		_dialogue_font != font
+		or rows != _dialogue_rows
+		or _dialogue_ratio != ratio
+		or _dialogue_x != offset_x
+		or handheld != _dialogue_handheld
+	):
+		_dialogue_handheld = handheld
+		_dialogue_x = offset_x
 		_dialogue_ratio = ratio
 		_dialogue_font = font
 		_dialogue_rows = rows.duplicate()
 		_dialogue_page = terms.page(rows)
 		var measure := _dialogue_page.measure
-		_dialogue_run = chinese.pixel_run(measure, DialogueMetrics.CONTENT_WIDTH, ratio) if ui.pixel else null
+		_dialogue_run = (
+			chinese.pixel_run(measure, DialogueMetrics.CONTENT_WIDTH, ratio, Chinese.BODY, handheld)
+			if ui.pixel
+			else null
+		)
 		if _dialogue_run:
 			font = _dialogue_run.font
 			points = _dialogue_run.points
@@ -532,7 +592,9 @@ func draw_dialogue_rows(rows: PackedStringArray, visible_count := -1):
 			font, points, _dialogue_scale, REPORT_STEP, _dialogue_page.labels, ratio, _dialogue_page.marked
 		)
 		var panel := DialogueMetrics.snap(Vector2(DialogueMetrics.SIZE.x, PORTRAIT_SIZE), ratio)
-		dialogue_rect = Rect2(DialogueMetrics.snap(Vector2(640. - panel.x * .5, DOCK_Y), ratio), panel)
+		dialogue_rect = Rect2(
+			DialogueMetrics.snap(Vector2(640. + offset_x - panel.x * .5, DOCK_Y), ratio), panel
+		)
 		_dialogue_origin = dialogue_rect.position + DialogueMetrics.text_origin(ink, ratio)
 	elif _dialogue_run:
 		font = _dialogue_run.font
@@ -543,25 +605,40 @@ func draw_dialogue_rows(rows: PackedStringArray, visible_count := -1):
 	ui.draw_set_transform(Vector2.ZERO)
 
 
-func command_box(menu: Dictionary):
-	frame(478, DOCK_Y, 321, DOCK_H)
+func command_box(menu: Dictionary, crowded: bool) -> int:
+	var stage = ui.ui.battlefield
+	var width := roundi(lerpf(321., 384., stage.compact))
+	var left := maxi(roundi(638.5 - width * .5), _portrait_left() + 192)
+	if crowded:
+		left = ceili(stage.inset) + 16
+	frame(left, DOCK_Y, width, DOCK_H)
+	var col := (width - 57) / 2
 	for i in menu.rows.size():
-		var x: int = 502 + 132 * (i % 2)
+		var x: int = left + 24 + col * (i % 2)
 		var y: int = 552 + 48 * (i / 2)
 		var enabled: bool = ui.MenuInput.grid_enabled(ui, menu, i)
-		if enabled and p.id != "target":
-			hit(Rect2(x, y, 132, 48), i)
 		if i == menu.pos and p.id != "target":
 			cursor(x + 18, y + 25)
 		var ink := GOLD if i == menu.pos and p.id == "target" else WHITE
-		text(x, y + 24, 132, menu.rows[i], 27, ink if enabled else DIM, 1)
+		text(x, y + 24, col, menu.rows[i], 27, ink if enabled else DIM, 1)
+	return left + width + 12
 
 
-func battle_list(menu: Dictionary):
+func battle_list(menu: Dictionary, selected: bool):
 	# 最下排的将领、兵力条和手标会伸到 y=530，说明与提示只在指令栏内排版。
 	var spells: bool = menu.id == "spell"
-	var left := 331
-	var width := 374 if spells else 510
+	var stage = ui.ui.battlefield
+	var margin := ceili(stage.inset) + 12
+	var left := maxi(331, margin + 168) if stage.span >= 1000. else margin
+	var room := 400 if spells else 396
+	var width := mini(374 if spells else 510, 1280 - margin - left - 12 - room)
+	if not selected:
+		_draw_battle_list(menu, left, width)
+	var x := 440 if selected else left + width + 12
+	_draw_battle_hint(menu, spells, x, room)
+
+
+func _draw_battle_list(menu: Dictionary, left: int, width: int) -> void:
 	frame(left, DOCK_Y, width, DOCK_H)
 	var first: int = maxi(0, menu.pos / 2 - 2) * 2
 	for i in range(first, mini(first + 6, menu.rows.size())):
@@ -570,9 +647,10 @@ func battle_list(menu: Dictionary):
 		var pos := row(Rect2(left + 13, 552, width - 26, 144), (i - first) / 2, 3)
 		pos.size.x /= 2
 		pos.position.x += (i % 2) * pos.size.x
-		if p.id != "target":
-			hit(pos, i)
 		var active: bool = i == menu.pos
+		var blocked: bool = (
+			menu.id == "spell" and not ui.fight.formation_notice(menu.extra.spells[i]).is_empty()
+		)
 		if active and p.id != "target":
 			cursor(pos.position.x + 8, pos.get_center().y)
 		text(
@@ -581,13 +659,14 @@ func battle_list(menu: Dictionary):
 			pos.size.x - 36,
 			menu.rows[i],
 			27,
-			GOLD if active else WHITE,
+			DIM if blocked else (GOLD if active else WHITE),
 			1
 		)
 	if first + 6 < menu.rows.size():
 		cursor(left + width / 2 - 10, 694, "Cursor", 21, 12)
-	var x := left + width + 12
-	var room := 400 if spells else 396
+
+
+func _draw_battle_hint(menu: Dictionary, spells: bool, x: int, room: int) -> void:
 	frame(x, DOCK_Y, room, DOCK_H)
 	line(x + 21, DOCK_Y + 72, room - 42)
 	var hint := ""
@@ -596,7 +675,10 @@ func battle_list(menu: Dictionary):
 		var tp: int = ui.fight.available_tp()
 		text(x + 21, DOCK_Y + 39, 98, "策略点", 27, DIM)
 		text(x + 123, DOCK_Y + 39, 56, tp, 27, WHITE, 2)
-		if k:
+		hint = ui.fight.formation_notice(k)
+		if hint:
+			text(x + 204, DOCK_Y + 39, 173, menu.rows[menu.pos], 27, GOLD, 2)
+		elif k:
 			var cost: int = army.spell(k).cost
 			text(x + 215, DOCK_Y + 39, 84, "消耗", 27, DIM)
 			text(x + 307, DOCK_Y + 39, 70, cost, 27, RED if cost > tp else WHITE, 2)
@@ -690,12 +772,17 @@ func narration(b):
 		var body := chinese.display(message.replace("　", "\n")).replace("\n", "　")
 		_report_rows = body.split("　", false, -1 if b.story_page else 2)
 	var lines := _report_rows
+	var shift := 0.
 	if result and b.ended == "win" and p.extra.get("code") != 0x3b and not b.sides[1][0].has("wu_id"):
-		frame(109, DOCK_Y, 228, 138)
+		var left := maxi(109, ceili(ui.ui.battlefield.inset) + 14)
+		shift = maxf(0., left + 228. + 12. - 392.)
+		frame(left, DOCK_Y, 228, 138)
 		for i in 2:
-			text(129, DOCK_Y + 45 + i * 48, 72, ["金", "经验"][i], 26, DIM)
-			text(196, DOCK_Y + 45 + i * 48, 118, [s.gold, s.xp][i], 26, WHITE, 2)
-	draw_dialogue_rows(lines, count)
+			text(left + 20, DOCK_Y + 45 + i * 48, 72, ["金", "经验"][i], 26, DIM)
+			text(left + 87, DOCK_Y + 45 + i * 48, 118, [s.gold, s.xp][i], 26, WHITE, 2)
+	elif not result and not b.actor.is_empty():
+		shift = maxf(0., ui.ui.battlefield.inset + 40. - 212.) * (-1. if b.actor.side else 1.)
+	draw_dialogue_rows(lines, count, shift)
 	if not result and not b.actor.is_empty() and not lines.is_empty():
 		var enemy: bool = b.actor.side == 1
 		var edge := dialogue_rect.size.y

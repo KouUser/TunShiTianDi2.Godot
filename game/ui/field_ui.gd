@@ -1,5 +1,5 @@
 extends Control
-## 行军、设施与战斗共用确认、返回、方向键和触屏。每层保留自己的光标。
+## 行军、设施与战斗共用确认、返回和方向键。每层保留自己的光标。
 const Army = preload("res://game/state/army.gd")
 const Records = preload("res://game/state/records.gd")
 const SavePaths = preload("res://game/state/save_paths.gd")
@@ -33,7 +33,7 @@ var march_map := preload("res://game/ui/march_map.gd").new()
 var training := preload("res://game/ui/training.gd").new()
 var inn := preload("res://game/ui/inn.gd").new()
 var pages := []
-var areas := []
+var touch_options: Array = []
 var current: Dictionary:
 	get:
 		return pages.back() if pages.size() else {}
@@ -60,6 +60,7 @@ var crt: CrtLayer
 var fullscreen_pref := false
 const MenuInput = preload("res://game/ui/field_input.gd")
 const Options = preload("res://game/ui/field_options.gd")
+const Layout = preload("res://game/ui/view_layout.gd")
 const DISPLAY_OPTIONS := Options.DISPLAY
 const CONFIG_ROWS := ["常用设置", "画面设置", "游戏辅助", "按键映射", "返回标题界面"]
 const CONFIG_HELP := ["语言、文字、音量、音乐、按键记忆", "字体、CRT 滤镜、视角、全屏等", "随机遇敌、穿墙、倍率、双倍行军", "键盘、手柄", "返回标题，保留当前进度"]
@@ -107,8 +108,7 @@ var prefs := "user://fc2_menu.cfg"
 func setup(front):
 	ui = front
 	host = ui.host
-	ui.touch.menu_action_at = _menu_action_at
-	ui.touch.menu_tapped.connect(func(point): MenuInput.touch_at(self, point))
+	ui.touch.setting_tapped.connect(_touch_setting)
 	Input.joy_connection_changed.connect(_joy_connection_changed)
 	crt = host.get_node("CrtLayer")
 	size = Vector2(1280, 720)
@@ -165,6 +165,7 @@ func _apply_prefs(cfg: ConfigFile):
 	touch_layout = ui.touch.Geometry.read(cfg.get_value("ui", "touch_layout", {}))
 	mapping = MenuInput.read_binding(cfg, "keyboard", mapping)
 	pad = MenuInput.read_binding(cfg, "controller", pad)
+	MenuInput.sync_pad_directions(pad)
 	encounters = cfg.get_value("ui", "encounters", true)
 	var march_pref = cfg.get_value("ui", "fast_march", false)
 	fast_march = march_pref is bool and march_pref
@@ -208,9 +209,10 @@ func refresh_slots():
 
 func _draw():
 	if not pages.is_empty():
-		if combat or position != Vector2.ZERO:
+		if combat and current.id != "inspect":
+			scale = Vector2.ONE
 			var shift := Vector2i.ZERO
-			if combat and current.id == "play" and not fight.story_page:
+			if current.id == "play" and not fight.story_page:
 				shift = fight.playback.screen_shift(
 					timer, playback_duration(), _pace_motion(), on_front_line, fast
 				)
@@ -218,8 +220,20 @@ func _draw():
 			var pixels: Vector2 = (Vector2(shift) * ui.battlefield.CARD_PIXEL * ui.screen.scale).round()
 			ui.battlefield.set_hit_shift(pixels)
 			position = pixels / ui.screen.scale
-		areas.clear()
+		else:
+			_fit_page()
+		touch_options.clear()
 		paint.render(self)
+
+
+# 行军总览可以按 FC 宽度重排。仓库和图鉴等多列页面按内容宽度容纳，
+# 都在同一控件上绘制，不会改变同层对白框或行军镜头。
+func _fit_page() -> void:
+	var view := get_viewport_rect().size
+	var width: float = paint.page_width(self, view)
+	var ratio := minf(view.x / width, view.y / Layout.DESIGN.y)
+	scale = Vector2.ONE * (ratio / ui.screen.scale.x)
+	position = (Layout.centered(view, ratio) - ui.screen.position) / ui.screen.scale
 
 
 func cover_window(color: Color) -> void:
@@ -247,7 +261,6 @@ func start(from_home := false, in_battle := false):
 
 func go(id: String, title: String, rows: Array, callback: Callable, extra := {}, sel := 0):
 	menu_pad.stop()
-	areas.clear()
 	pages.append(
 		{
 			"id": id,
@@ -259,6 +272,8 @@ func go(id: String, title: String, rows: Array, callback: Callable, extra := {},
 		}
 	)
 	info = ""
+	if id == "inspect":
+		ui.align_screen()
 	if id == "result":
 		current.extra.remaining = fight.result.split("　", false)
 		_next_result_page()
@@ -379,7 +394,8 @@ func back():
 			var unit: Dictionary = current.extra.units[current.pos]
 			pages[-2].pos = pages[-2].extra.units.find(unit)
 		pages.pop_back()
-		areas.clear()
+		if combat:
+			ui.align_screen()
 		info = ""
 		if current.extra.has("greeting"):
 			_show_counter()
@@ -423,8 +439,10 @@ func confirm(question: String, action: Callable, confirm_label := "确定"):
 func accept():
 	var p := current
 	if not p.is_empty() and p.rows.size():
-		if p.id not in ["train", "inn"]:
-			host.sfx.play(0x2c)
+		# 写档选项由写入结果决定音效，不与普通确认音叠播。
+		var saving: bool = p.ok == _select_save_slot or p.pos == p.extra.get("save_at", -1)
+		if not saving and p.id not in ["train", "inn"]:
+			host.sfx.play(host.sfx.CONFIRM)
 		p.ok.call(p.pos)
 	queue_redraw()
 
@@ -487,19 +505,14 @@ func input_event(event: InputEvent):
 			info = ""
 			queue_redraw()
 		return
-	if current.id == "slots" and MenuInput.slot_touch(self, event):
+	if not event is InputEventKey or not event.pressed:
 		return
-	var tap := MenuInput.tap(event)
-	if tap and event.double_tap and current.extra.get("deleting", false):
-		return
-	var key: int = event.keycode if event is InputEventKey and event.pressed else 0
-	if not tap and not key:
-		return
+	var key: Key = event.keycode
 	if current.id == "march_map":
-		march_map.handle(self, event, key, tap)
+		march_map.handle(self, event)
 		return
-	# 确认键或触屏读对白。取消键留给已显示的选项和总攻。
-	var read_page: bool = key in ui.ACCEPT or key == KEY_SPACE or tap
+	# 确认键读对白。取消键留给已显示的选项和总攻。
+	var read_page: bool = key in ui.ACCEPT or key == KEY_SPACE
 	var cancel: bool = key in ui.BACK
 	if event.is_echo() and (read_page or cancel):
 		return
@@ -546,10 +559,7 @@ func input_event(event: InputEvent):
 			else:
 				_next_result_page()
 		return
-	if tap:
-		MenuInput.touch_at(self, event.position)
-	else:
-		MenuInput.keyboard(self, key, event.echo)
+	MenuInput.keyboard(self, key, event.echo)
 
 
 func _playback_input(read_page: bool, cancel: bool) -> void:
@@ -719,7 +729,6 @@ func undo_order():
 
 
 func refresh_order():
-	areas.clear()
 	current.pos = 0
 	current.rows = names(current.extra.waiting) if not current.extra.waiting.is_empty() else [""]
 	queue_redraw()
@@ -767,6 +776,9 @@ func equipment(id: int, sel := 0):
 		func(i):
 			if i < 2:
 				army.equip_set(id, i == 0)
+				if i == 0:
+					current.pos = 2  # 武器栏，左右可直接切换武将。
+					current.extra.header = 0
 				alert("已穿戴最强装备" if not i else "已全部卸下")
 			else:
 				slot_choices(id, i - 2),
@@ -855,13 +867,14 @@ func magic_list(index: int):
 		spells(list),
 		func(i):
 			var k: int = list[i]
+			if k >= 21 and k <= 30:
+				alert(army.apply_formation(k))
+				return
 			var cost: int = army.spell(k).cost
 			if army.available() < cost:
 				alert("谋略值不足")
 				return
-			if k >= 21 and k <= 30:
-				alert(army.apply_formation(k))
-			elif k == 49 or k == 50:
+			if k == 49 or k == 50:
 				Army.March.countdown(s, k)
 				s.spent += cost
 				host.sfx.play(host.sfx.CAST)
@@ -918,7 +931,6 @@ func confirm_delete(num: int):
 		return
 	var question := ("存档 %d 及其备份将永久删除。" if revision[1] != null else "存档 %d 将永久删除。") % num
 	confirm(question, delete_if_current.bind(num, revision), "删除")
-	current.extra.deleting = true
 
 
 func delete_if_current(num: int, revision: Array):
@@ -946,7 +958,8 @@ func record_panel(save: bool, from_home := false) -> void:
 func _select_save_slot(index: int) -> void:
 	var slot := index + 1
 	if records.exists(slot):
-		confirm("覆盖第 %02d 份记录？" % slot, save_now.bind(slot))
+		host.sfx.play(host.sfx.CONFIRM)
+		confirm_save("覆盖第 %02d 份记录？" % slot, save_now.bind(slot))
 	else:
 		save_now(slot)
 
@@ -989,17 +1002,25 @@ func _load_slot(slot: int) -> void:
 	ui.wu.from_slot(slot)
 
 
+func confirm_save(question: String, action: Callable, label := "确定"):
+	confirm(question, action, label)
+	current.extra.save_at = 1
+
+
+func save_result(ok: bool, message: String):
+	host.sfx.play(host.sfx.SAVE if ok else host.sfx.CONFIRM)
+	alert(message)
+
+
 func save_now(num: int):
-	if records.write(num):
-		saved_slot = num
-		save_prefs()
-		refresh_slots()
-		if ui.wu.saved_to(num):
-			alert("已保存到第 %02d 格" % num)
-		else:
-			alert("已保存主线，灭吴进度写入失败")
-	else:
-		alert(records.save_error)
+	if not records.write(num):
+		save_result(false, records.save_error)
+		return
+	saved_slot = num
+	save_prefs()
+	refresh_slots()
+	var complete: bool = ui.wu.saved_to(num)
+	save_result(complete, "已保存到第 %02d 格" % num if complete else "已保存主线，灭吴进度写入失败")
 
 
 func open_settings(from_title := false):
@@ -1030,6 +1051,17 @@ func is_fullscreen() -> bool:
 
 func option(index: int) -> Array:
 	return Options.describe(self, index)
+
+
+func _touch_setting(point: Vector2) -> void:
+	if not visible or pages.is_empty() or current.id != "settings" or current.rows != DISPLAY_OPTIONS:
+		return
+	var local := get_global_transform().affine_inverse() * point
+	for option in touch_options:
+		if option[0].has_point(local):
+			menu_pad.stop()
+			adjust(option[1], option[2])
+			return
 
 
 func adjust(pos: int, delta: int) -> void:
@@ -1072,48 +1104,64 @@ func preference_config() -> ConfigFile:
 	return cfg
 
 
-func save_prefs():
+func save_prefs() -> bool:
 	if prefs and preference_config().save(prefs) != OK:
 		alert("设置未写入，请检查目录权限")
+		return false
+	return true
+
+
+func _save_bindings(keys: Array, buttons: Array, message: String) -> void:
+	var previous_keys := mapping
+	var previous_pad := pad
+	mapping = keys
+	pad = buttons
+	if not save_prefs():
+		mapping = previous_keys
+		pad = previous_pad
+		return
+	MenuInput.sync_pad_directions(pad)
+	alert(message if prefs else "按键仅本次生效")
 
 
 func begin_bind(index: int):
-	if index == 6:
-		mapping = DEFAULT_KEYS.duplicate()
-		pad = DEFAULT_PAD.duplicate()
-		save_prefs()
-		alert("已恢复默认按键")
+	if index == KEY_NAMES.size():
+		_save_bindings(DEFAULT_KEYS.duplicate(), DEFAULT_PAD.duplicate(), "已恢复默认按键")
 	else:
+		menu_pad.clear()
 		listening = index
-		alert("请按下新的按键，Esc 取消")
+		alert("请按新键，Esc 或手柄返回键取消" if device == 0 else "请按下手柄按键，Esc 取消")
 
 
 func mapped_key(event: InputEvent) -> InputEvent:
 	var keyboard := event is InputEventKey
 	var controller := event is InputEventJoypadButton
 	if listening >= 0:
-		if keyboard and event.pressed and event.keycode == KEY_ESCAPE:
+		if not (keyboard or controller) or not event.pressed or event.is_echo():
+			return null
+		# 手柄录入时返回键本身也要能重新分配。
+		if (
+			(keyboard and event.keycode == KEY_ESCAPE)
+			or (controller and device == 0 and event.button_index == pad[5])
+		):
 			listening = -1
 			alert("")
 			return null
-		if (
-			not ((device == 0 and keyboard) or (device == 1 and controller))
-			or not event.pressed
-			or event.is_echo()
-		):
+		if keyboard != (device == 0):
 			return null
 		var code: int = event.keycode if keyboard else event.button_index
 		if keyboard and MenuInput.reserved_key(code):
 			alert("此键已有固定用途，请换一个按键")
 			return null
-		var values := mapping if keyboard else pad
+		var keys := mapping.duplicate()
+		var buttons := pad.duplicate()
+		var values := keys if keyboard else buttons
 		var old := values.find(code)
 		if old >= 0:
 			values[old] = values[listening]
 		values[listening] = code
 		listening = -1
-		save_prefs()
-		alert("已保存按键")
+		_save_bindings(keys, buttons, "已保存按键")
 		return null
 	if ui.mode in [ui.Mode.MENU, ui.Mode.BOOK, ui.Mode.COMMAND, ui.Mode.ATTRACT]:
 		if event is InputEventJoypadMotion:
@@ -1126,7 +1174,7 @@ func mapped_key(event: InputEvent) -> InputEvent:
 			if mapped is InputEventKey:
 				menu_pad.track(mapped)
 			return mapped
-		if (keyboard and event.pressed) or MenuInput.tap(event):
+		if keyboard and event.pressed:
 			menu_pad.stop()
 	return MenuInput.translate(event, mapping, pad)
 
@@ -1242,30 +1290,6 @@ func _answer_record(index: int) -> void:
 		record_panel(true)
 
 
-func _menu_action_at(point: Vector2) -> bool:
-	if not visible or pages.is_empty():
-		return false
-	var local := get_global_transform().affine_inverse() * point
-	if combat:
-		# 只给独立的全体按钮让出外圈，战场上的选将区域仍保留完整的方向控制。
-		return (
-			current.id == "target"
-			and current.extra.units.back().get("all", false)
-			and Painter.ALL_TARGETS.has_point(local)
-		)
-	if pages[0].id == "market" and Painter.SHOP_CHOICE_ROWS.has_point(local):
-		return true
-	if (
-		current.id
-		not in ["root", "order", "packs", "bag", "offers", "members", "officer", "wear", "withdraw"]
-	):
-		return false
-	for area in areas:
-		if area[0].has_point(local):
-			return true
-	return false
-
-
 func market_tab(tab: int):
 	var shop: Dictionary = pages[0]
 	if pages.size() > 1:
@@ -1347,7 +1371,6 @@ func _buy_equipment(id: int, k: int, target := -1):
 	if s.gold != before:
 		pages[1].extra.receiver = pages[2].pos
 		pages.resize(2)
-		areas.clear()
 		menu_pad.stop()
 	alert(msg)
 
@@ -1410,7 +1433,7 @@ func _buy_one(choice: int, id: int, receiver: int, k: int):
 		return
 	if prompt.extra.bought == 0:
 		pages[1].extra.receiver = pages[2].extra.ids.find(id)
-		# 成交后返回只需一步。保留确认框的两个点击区域，连点不必等待下一帧重绘。
+		# 连买时保留确认框，按一次返回键就能回到商品列表。
 		pages.resize(2)
 		pages.append(prompt)
 	prompt.extra.bought += 1
@@ -1999,7 +2022,6 @@ func cancel_spell():
 	# $A535 / $99E8 直接回到这名武将的指令，前面武将的命令和预留点数不动。
 	while pages.size() > 1 and current.id in ["target", "spell"]:
 		pages.pop_back()
-	areas.clear()
 	info = ""
 	queue_redraw()
 
@@ -2009,8 +2031,9 @@ func select_spell(k: int):
 		cancel_spell()
 		return
 	var f := army.spell(k)
-	if k == 21 and not fight.buffs[0].form:
-		alert("已经是散开阵")
+	var notice := fight.formation_notice(k)
+	if notice:
+		alert(notice)
 	elif not fight.eligible(k):
 		alert("此处地形无法施展" + f.name)
 	elif not fight.enough_members(k, fight.live(0).size()):

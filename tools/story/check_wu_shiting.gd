@@ -208,22 +208,6 @@ func approaches():
 	print("SHITING legal ambush approaches=", tested)
 
 
-func tap_page(code: int):
-	field.queue_redraw()
-	await RenderingServer.frame_post_draw
-	for area in field.areas:
-		if area[1] != code:
-			continue
-		var at: Vector2 = field.get_global_transform() * area[0].get_center()
-		for down in [true, false]:
-			var event := InputEventScreenTouch.new()
-			event.position = at
-			event.pressed = down
-			host._input(event)
-		return
-	check(false, "missing battlefield page arrow %d" % code)
-
-
 func old_battlefields():
 	for target in ["石亭", "夹石道", "柴桑宫殿"]:
 		resume_book(6)
@@ -245,11 +229,10 @@ func old_battlefields():
 		host._input(right)
 		check(field.current.pos == 7, "controller uses the same page size")
 		press(KEY_LEFT)
-		if DisplayServer.get_name() != "headless":
-			await tap_page(field.MenuInput.Hit.NEXT_PAGE)
-			check(field.current.pos == 7, "touch reaches the last battlefield")
-			await tap_page(field.MenuInput.Hit.PREVIOUS_PAGE)
-			check(field.current.pos == 0, "touch returns to the first battlefield")
+		ui.touch_key(KEY_RIGHT, false)
+		check(field.current.pos == 7, "virtual right reaches the last battlefield")
+		ui.touch_key(KEY_LEFT, false)
+		check(field.current.pos == 0, "virtual left returns to the first battlefield")
 		if not target in field.current.rows:
 			check(false, "missing " + target + " in " + str(field.current.rows))
 			return

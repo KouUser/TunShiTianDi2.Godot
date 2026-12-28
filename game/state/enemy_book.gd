@@ -20,7 +20,7 @@ const STATS := ["max_hp", "strength", "iq", "speed", "ap", "ac"]
 
 
 static func recruitable(id: int) -> bool:
-	if id in Rift.CHAISANG or id == 55:
+	if id in Rift.LETTERS:
 		return true
 	for chapter in ALLIES:
 		if id in chapter:
@@ -120,8 +120,8 @@ static func collection(army, live = null, shared := false) -> Array:
 				if title.is_empty() or slots.has(title):
 					continue
 				slots[title] = known.get(title, {})
-	# 金旋沿用既有条目。东吴隐藏同伴在收录后才追加，不抬高普通档的收集门槛。
-	for id in Rift.CHAISANG:
+	# 有敌将或原队条目的沿用原位。书信独有的同伴只在收录后追加。
+	for id in Rift.LETTERS:
 		var name: String = army.who(id)
 		if known.has(name) and not slots.has(name):
 			slots[name] = known[name]

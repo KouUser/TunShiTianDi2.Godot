@@ -1,5 +1,5 @@
 extends "res://tools/ui/check_fc_commands.gd"
-## 固定出手队列逐帧检查每一击。--rendered 读取实际战场绘制后的出招与命中图块。
+## 固定出手队列逐帧检查每一击。--rendered 读取实际绘制的出招、命中和受击位移。
 var strikes_seen := 0
 var doubles := 0
 var dodge_count := 0
@@ -26,6 +26,8 @@ func verify_round(rate: int, quick: bool, held: bool) -> Array:
 	var first := []
 	var seen := []
 	var expected := []
+	var offsets := []
+	var directions := []
 	var begin := 0
 	var updates := 0
 	var duration := 0.
@@ -41,6 +43,8 @@ func verify_round(rate: int, quick: bool, held: bool) -> Array:
 				var dodge: bool = b.strikes[j].x == 0x3d
 				dodge_count += int(dodge)
 				seen.append(0)
+				offsets.append([])
+				directions.append(0 if dodge else (2 if b.actor.side else -2))
 				var want := int(events[j][3] > 0)
 				if not dodge:
 					want |= 2
@@ -51,7 +55,7 @@ func verify_round(rate: int, quick: bool, held: bool) -> Array:
 			field.queue_redraw()
 			await RenderingServer.frame_post_draw
 		else:
-			fx.sample(b, true, 0., field.playback_tick(), field.on_front_line)
+			fx.sample(b, true, 0., field.playback_tick(), field.on_front_line, field.timer)
 		if fx.index >= 0 and not events.is_empty():
 			var index: int = begin + fx.index
 			if fx.origin.x >= 0:
@@ -60,6 +64,13 @@ func verify_round(rate: int, quick: bool, held: bool) -> Array:
 				seen[index] |= 2
 			if fx.damage:
 				seen[index] |= 4
+			if fx.recoil:
+				offsets[index].append(fx.recoil)
+				if rendered:
+					var slot: int = b.victim.side * 5 + b.victim.slot
+					var card = ui.battlefield.units[slot]
+					var dx: float = card.position.x + card.pivot_offset.x - fx.position.x
+					check(dx == fx.recoil * ui.battlefield.CARD_PIXEL, "fixed impact point " + label)
 		updates += 1
 		field.advance(1. / rate)
 	if held:
@@ -74,6 +85,18 @@ func verify_round(rate: int, quick: bool, held: bool) -> Array:
 			seen[i] == expected[i],
 			"weapon, impact and number " + label + " " + str([i, seen[i], expected[i]])
 		)
+		var dx: int = directions[i]
+		var motion: Array = offsets[i]
+		if not dx:
+			check(motion.is_empty(), "no recoil on dodge " + label)
+		else:
+			check(dx in motion and -dx in motion, "both directions " + label + str([i, motion]))
+			if rate == 60:
+				check(motion == [dx, -dx, dx, -dx], "four recoil frames " + label + str([i, motion]))
+			elif rate == 30:
+				check(motion == [dx, -dx], "two visible poses " + label + str([i, motion]))
+			elif rate == 120:
+				check(motion == [dx, dx, -dx, -dx, dx, dx, -dx, -dx], "stable high refresh " + label)
 	strikes_seen += seen.size()
 	frames += updates
 	return snapshot()
@@ -94,7 +117,7 @@ func run():
 	var baseline := []
 	for quick in [false, true]:
 		for held in [false, true]:
-			for rate in [30] if rendered else [60, 40, 30, 24, 20]:
+			for rate in [60, 30] if rendered else [120, 60, 40, 30, 24, 20]:
 				var state := await verify_round(rate, quick, held)
 				if baseline.is_empty():
 					baseline = state

@@ -190,30 +190,12 @@ func flip(ui, delta: int):
 	ui.host.sfx.play(0x1a)
 
 
-func handle(ui, event, key: int, tap: bool):
+func handle(ui, event: InputEventKey):
+	var key := event.keycode
 	if key in ui.ui.BACK or key in ui.ui.ACCEPT:
 		if not event.is_echo():
 			ui.back()
 			ui.host.sfx.play(0x1a)
-		return
-	if tap:
-		var pt: Vector2 = ui.get_global_transform().affine_inverse() * event.position
-		if Rect2(54, 32, 652, 75).has_point(pt):
-			flip(ui, -1 if pt.x < 380 else 1)
-		elif Rect2(54, 107, 652, 555).has_point(pt):
-			var best := 36.
-			var target := -1
-			for i in places.size():
-				var dist := pt.distance_to(pin(i))
-				if dist < best:
-					best = dist
-					target = i
-			if target >= 0:
-				choose(ui, target)
-		elif Rect2(744, 429, 464, 138).has_point(pt):
-			choose(ui, selected + (-1 if pt.x < 977 else 1))
-		elif Rect2(744, 572, 464, 95).has_point(pt):
-			ui.back()
 		return
 	if key in [KEY_LEFT, KEY_A]:
 		choose(ui, selected - 1)

@@ -817,15 +817,20 @@ func skills_for_school(school: int, field: bool, level: int) -> Array:
 	return out + rest
 
 
+static func same_formation(spell_id: int, form: int) -> bool:
+	return spell_id == 21 + form
+
+
 func apply_formation(k: int) -> String:
+	# 原卡 $B620 提示后关闭菜单。这里保留光标，连按确认不能再次扣点。
+	if same_formation(k, state.form):
+		return "已经是" + formation()
 	if k >= 28:
 		return "此阵只能在战斗中布下"
 	if k > 21 and active().size() < 5:
 		return "布阵需要五名可出战武将"
 	if k > 21 and state.order.has(LADY):
 		return "当前队伍不能布阵"
-	if k == 21 and state.form == 0:
-		return "已经是此阵"
 	if available() < spell(k).cost:
 		return "谋略值不足"
 	state.spent += spell(k).cost

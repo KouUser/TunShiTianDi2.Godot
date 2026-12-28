@@ -48,6 +48,12 @@ func run():
 	current_scene = boot
 	while not boot.touch:
 		await RenderingServer.frame_post_draw
+	for down in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.position = Vector2(root.size) * .5
+		event.pressed = down
+		boot._input(event)
+	check(boot.phase == boot.Phase.INTRO, "background touch cannot skip the startup screen")
 	tap(boot, boot.touch)
 	await RenderingServer.frame_post_draw
 	touch_a(boot, boot.touch, true)

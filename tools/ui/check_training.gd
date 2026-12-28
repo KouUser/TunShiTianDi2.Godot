@@ -102,7 +102,7 @@ func check_route(f: int):
 	if f == 506:
 		check(apply_alpha() == 0., "solid backdrop takes over")
 	if f in [140, 346, 436, 3120, 3210, 3497]:
-		check(not ui.box.visible and field.areas.is_empty(), "movement input locked " + str(f))
+		check(not ui.box.visible and field.current.id == "train", "movement input locked " + str(f))
 
 
 func apply_alpha() -> float:

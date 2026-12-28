@@ -231,7 +231,11 @@ func run():
 	check(field.pixel and field.option(10) == ["开启像素字体", "是"], "pixel font by default")
 	ui.box.layout()
 	var run = field.chinese.pixel_run(
-		ui.words.text.split("\n"), ui.box.Metrics.CONTENT_WIDTH, ui.screen.scale.x
+		ui.words.text.split("\n"),
+		ui.box.Metrics.CONTENT_WIDTH,
+		ui.box.get_global_transform().get_scale().x,
+		32,
+		root.size.x <= root.size.y * 1.6
 	)
 	check(
 		(

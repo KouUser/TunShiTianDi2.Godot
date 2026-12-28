@@ -131,13 +131,17 @@ func run():
 					f.pixel = pixel
 					ui.box.layout()
 					var panel: Rect2 = ui.box.text_rect()
+					var inner: Vector2 = panel.size / ui.box.scale
 					check(
-						panel.size.is_equal_approx(ui.box.Metrics.snap(Vector2(496, 152), ui.screen.scale.x)),
+						inner.is_equal_approx(
+							ui.box.Metrics.snap(
+								Vector2(496, 152), ui.box.get_global_transform().get_scale().x
+							)
+						),
 						"fixed dialogue"
 					)
 					check(
-						ui.box.body.position.is_equal_approx((panel.size - ui.box.body.size) * .5),
-						"four insets"
+						ui.box.body.position.is_equal_approx((inner - ui.box.body.size) * .5), "four insets"
 					)
 					if pixel:
 						await shot("trial_pixel")

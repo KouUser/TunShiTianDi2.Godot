@@ -3,7 +3,6 @@ extends "res://game/wu/wu_stages.gd".Part
 const Stage = preload("res://game/wu/wu_stages.gd")
 const Army = preload("res://game/state/army.gd")
 const Archive = preload("res://game/wu/wu_archive.gd")
-const Hit = preload("res://game/ui/field_input.gd").Hit
 const PAGE := 7
 var field:
 	get:
@@ -69,6 +68,7 @@ func camp():
 		)
 		return
 	field.open_march_menu(field.PARTY_COMMANDS + ["编成", "图鉴", "记录", "回朝"])
+	field.current.extra.save_at = field.PARTY_COMMANDS.size() + 2
 
 
 func camp_command(i: int):
@@ -78,15 +78,20 @@ func camp_command(i: int):
 		1:
 			book()
 		2:
-			field.alert("灭吴进度已保存" if wu.checkpoint() else "写入失败，请检查存档目录")
+			var saved: bool = wu.checkpoint()
+			field.save_result(saved, "灭吴进度已保存" if saved else "写入失败，请检查存档目录")
 		3:
-			field.confirm("记录灭吴进度，返回洛阳大殿？", close_volume, "回朝")
+			field.confirm_save("记录灭吴进度，返回洛阳大殿？", close_volume, "回朝")
 
 
 func close_volume():
 	if wu.checkpoint():
+		# 回朝后东征场景会释放，让主线音效声道播完这一声。
+		var audio = wu.parent_ui.host.sfx
 		wu.leave()
+		audio.play(audio.SAVE)
 	else:
+		ui.host.sfx.play(ui.host.sfx.CONFIRM)
 		field.confirm("写入失败，仍要离开？", wu.leave, "离开")
 
 
@@ -136,13 +141,11 @@ func draw(ink, page: Dictionary):
 		var label: String = page.rows[i]
 		var shade: Color = ink.DIM if label == "？？？" else (ink.GOLD if i == pos else ink.WHITE)
 		ink.text(140, y, 226, label, 29, shade)
-		ink.hit(Rect2(97, y - 27, 316, 54), i)
 	ink.line(109, 588, 294)
 	if page.rows.size() > PAGE:
 		ink.pager(255, 621, PAGE, 148)
 	else:
 		ink.text(100, 621, 312, "取消　返回", 25, ink.DIM, 1)
-		ink.hit(Rect2(97, 593, 316, 60), Hit.BACK)
 	match page.id:
 		"wu_route":
 			stage_info(ink, pos)

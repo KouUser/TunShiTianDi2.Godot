@@ -142,12 +142,19 @@ func pages():
 			check(ui.page == 4 and ui.words.text.contains("好了") and ui.page_delay == 0., "letter is ready")
 		var rect: Rect2 = ui.box.get_global_rect()
 		var size: Vector2 = root.get_visible_rect().size
+		var center := rect.get_center().x
+		if ui.portrait.visible and size.x * 3 < size.y * 4:
+			var face: Rect2 = ui.portrait.get_global_rect()
+			var combined := rect.merge(face)
+			check(
+				not rect.intersects(face) and Rect2(Vector2.ZERO, size).encloses(combined),
+				"speaker and text on screen"
+			)
+			center = lerpf(
+				center, combined.get_center().x, smoothstep(0., 192., 960. - 720. * size.x / size.y)
+			)
 		check(
-			(
-				rect.position.y > size.y * .70
-				and rect.end.y <= size.y
-				and absf(rect.get_center().x - size.x * .5) < 1.1
-			),
+			rect.position.y > size.y * .70 and rect.end.y <= size.y and absf(center - size.x * .5) < 1.1,
 			"fixed lower dialogue"
 		)
 		check(ui.words.get_line_count() <= 3, "dialogue fits in three rows")
@@ -633,13 +640,19 @@ func run():
 	check(ui.box.visible and f.current.get("rows", []) == ["是", "否"], "question remains in dialogue box")
 	var panel: Rect2 = ui.box.text_rect()
 	var choices: Rect2 = ui.box.choice_bounds()
+	var beside := (
+		choices.position.x > panel.end.x
+		and is_equal_approx(choices.position.y, panel.position.y)
+		and is_equal_approx(choices.end.y, panel.end.y)
+	)
+	var above := (
+		choices.end.y < panel.position.y
+		and is_equal_approx(choices.end.x, panel.end.x)
+		and is_equal_approx(choices.size.y, panel.size.y)
+	)
 	check(
-		(
-			choices.position.x > panel.end.x
-			and is_equal_approx(choices.position.y, panel.position.y)
-			and is_equal_approx(choices.end.y, panel.end.y)
-		),
-		"choice frame matches dialogue top and bottom"
+		beside or (root.size.x * 3 < root.size.y * 4 and above),
+		"choice frame beside dialogue or clear above on square screens"
 	)
 	var choice_at: Vector2 = app.pos
 	var choice_time: float = app.elapsed

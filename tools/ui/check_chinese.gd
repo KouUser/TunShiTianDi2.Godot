@@ -64,6 +64,9 @@ func _check_glyphs(font: FontFile, rows: Array, lang: String):
 					outside = true
 				else:
 					ink[py] |= 1 << (15 - px)
+		# 车胄的“胄”上部为“由”。旧字表误用了人名区的“胤”。
+		if c == "胄":
+			check(ink.slice(1, 7) == PackedInt32Array([0x100, 0x3ff8, 0x2108, 0x3ff8, 0x2108, 0x3ff8]), lang + " 车胄")
 		# Check the actual rendered body, independently of the generated bitmaps.
 		if c in "？！?!，,。：:；;…、·":
 			var first := GRID
@@ -191,6 +194,7 @@ func _pixel_layout(chinese: Chinese):
 
 func _wording(chinese: Chinese):
 	for pair in [
+		["车胄、袁胤", "車胄、袁胤"],
 		["简体中文　正體中文", "簡體中文　正體中文"],
 		["姜母和姜维、孙乾、于禁、文丑、张松、阿斗", "姜母和姜維、孫乾、于禁、文醜、張松、阿斗"],
 		["军师、辎重、锦囊、秘法书、六甲天书", "軍師、輜重、錦囊、秘法書、六甲天書"],
@@ -479,13 +483,14 @@ func _texts(chinese: Chinese):
 				panel = rect
 			check(panel == rect, "constant dialogue frame")
 			if pixel:
-				var ratio: float = ui.screen.scale.x
-				var expected_font := chinese.pixel_font() if ratio >= 1. else chinese.smooth_font()
+				var ratio: float = ui.box.get_global_transform().get_scale().x
+				var grid := (
+					ratio >= 1. and (root.size.x > root.size.y * 1.6 or Chinese.pixel_scale(ratio) >= 1.8)
+				)
+				var expected_font := chinese.pixel_font() if grid else chinese.smooth_font()
 				check(ui.words.get_theme_font("font") == expected_font, "dialogue glyph set")
 				var height: float = ui.words.get_theme_font_size("font_size") * ui.words.scale.x * ratio
-				var expected := (
-					16 * floori(ratio * 2. + .00001) if ratio >= 1. else floori(32. * ratio + .00001)
-				)
+				var expected := 16 * floori(ratio * 2. + .00001) if grid else floori(32. * ratio + .00001)
 				check(is_equal_approx(height, expected), "physical dialogue size " + str(height))
 				for line in ui.words.text.split("\n"):
 					check(

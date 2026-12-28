@@ -1149,8 +1149,11 @@ func from_luoyang():
 func close_book():
 	press(KEY_X)
 	select("回朝")
+	var voice: int = app.sfx._turn
 	select("回朝")
 	attach(app)
+	check(app.sfx._turn == (voice + 1) % app.sfx.VOICES and app.sfx.players[voice].stream == app.sfx.clip(0x36),
+		"return save plays on the main scene")
 	check(main.mode == main.Mode.FIELD, "return to original location")
 	music(11, "back at court")
 	if test_touch:
@@ -1715,6 +1718,14 @@ func run():
 	await snap("04-orders")
 	verify_files()
 	drain()
+	var voice: int = host.sfx._turn
+	check(wu.checkpoint() and host.sfx._turn == voice, "automatic checkpoint stays silent")
+	press(KEY_X)
+	voice = host.sfx._turn
+	select("记录")
+	check(host.sfx._turn == (voice + 1) % host.sfx.VOICES and host.sfx.players[voice].stream == host.sfx.clip(0x36),
+		"manual camp save plays once")
+	press(KEY_X)
 	await from_luoyang()
 	if errors:
 		await finish()

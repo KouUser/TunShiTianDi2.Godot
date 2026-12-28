@@ -469,7 +469,7 @@ func run():
 		app.bgm.current_track == 0 and app.bgm.get_stream_playback() == menu_song,
 		"same music into officer roll"
 	)
-	check(not ui.touch.visible, "idle portraits clear of virtual buttons")
+	check(ui.touch.visible == ui.field.virtual_buttons, "idle roll follows button preference")
 	ui.advance(15.5 / 60.)
 	check(screen.modulate.is_equal_approx(Color(.5, .5, .5)), "menu fade at half a frame")
 	await snap("fade")
@@ -498,6 +498,8 @@ func run():
 	check(app.bgm.orchestral and app.sfx.stereo, "audio shortcut")
 	key(KEY_F9, true)
 	tap_point(Vector2(200, 200))
+	check(ui.mode == ui.Mode.TITLE, "background tap ignored in TITLE")
+	key(KEY_ENTER)
 	check(ui.mode == ui.Mode.MENU and app.bgm.current_track == 0, "home")
 	check(screen.rows == ["开始游戏", "读取记录", "图鉴", "设置"], "home without saves")
 	await snap("menu")
@@ -514,13 +516,19 @@ func run():
 	ui.advance(1. / 60.)
 	check(ui.mode == ui.Mode.ATTRACT, "menu attract")
 	tap_point(Vector2(100, 90))
+	check(ui.mode == ui.Mode.ATTRACT, "background tap ignored in ATTRACT")
+	key(KEY_X)
 	check(ui.mode == ui.Mode.MENU and screen.rows[screen.cursor] == "图鉴", "return to selected menu entry")
 	key(KEY_ENTER)
 	check(ui.mode == ui.Mode.COMMAND and ui.field.current.title == "图鉴", "collection is third without saves")
 	key(KEY_X)
 	var audio_hash := FileAccess.get_sha256(app.bgm.settings_path)
 	tap_point(screen.get_global_transform() * (screen.row_rect(0).get_center()))
-	check(ui.mode == ui.Mode.PROLOGUE and app.bgm.current_track == 0x0e, "direct start from menu")
+	check(ui.mode == ui.Mode.MENU, "background tap ignored in MENU")
+	key(KEY_UP)
+	key(KEY_UP)
+	key(KEY_ENTER)
+	check(ui.mode == ui.Mode.PROLOGUE and app.bgm.current_track == 0x0e, "key starts prologue")
 	check(
 		(
 			not FileAccess.file_exists(ui.field.prefs)

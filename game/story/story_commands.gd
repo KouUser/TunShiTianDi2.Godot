@@ -57,6 +57,11 @@ static func _dialogue(story, command: Array) -> Flow:
 		"line", "rift_line":
 			story.say(command[1], command.size() > 2 and command[2])
 			return Flow.WAIT
+		"rift_reply":
+			var officer: int = command[1]
+			host.people.letter_writer(officer)
+			story.say(Rift.LETTERS[officer][command[2]])
+			return Flow.WAIT
 		"rift_report":
 			var who: String = field.army.who(command[1])
 			story.say(who + ("已前往编成所。" if command[1] in field.s.reserve else "加入了队伍！"), true)

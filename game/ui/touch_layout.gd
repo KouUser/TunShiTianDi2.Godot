@@ -14,6 +14,7 @@ const VISUAL_SCALE := 0.9
 const MIN_SCALE := 0.60
 const MAX_SCALE := 1.50
 const BAR_BOTTOM := 96.0
+const Layout = preload("res://game/ui/view_layout.gd")
 
 var safe: Rect2
 var unit: float
@@ -48,6 +49,10 @@ func ui_scale() -> float:
 	return minf(safe.size.x / 1280., safe.size.y / 720.)
 
 
+func handheld() -> bool:
+	return safe.has_area() and safe.size.x <= safe.size.y * 1.6
+
+
 func arrange(area: Rect2, phone: bool, custom: Dictionary) -> void:
 	safe = area
 	var span := minf(area.size.x * .17, area.size.y * .37)
@@ -63,6 +68,8 @@ func arrange(area: Rect2, phone: bool, custom: Dictionary) -> void:
 	centers[0] = Vector2(area.position.x + inset, minf(y, area.end.y - inset))
 	centers[1] = Vector2(area.end.x, y) + Vector2(-.34, -.18) * span
 	centers[2] = Vector2(area.end.x, y) + Vector2(-.80, .18) * span
+	if handheld():
+		_fit_handheld()
 	for i in 3:
 		if custom.has(NAMES[i]):
 			var entry: Vector3 = custom[NAMES[i]]
@@ -71,6 +78,20 @@ func arrange(area: Rect2, phone: bool, custom: Dictionary) -> void:
 		radii[i] = (PAD_REACH if i == 0 else KEY_REACH) * units[i]
 	if not custom.is_empty():
 		_fit_custom()
+
+
+# 窄屏使用兵力栏外侧的空隙，方向盘和 A/B 与底部指令框分开。
+# 位置跟随底边，各页面共用同一组触点，已有自定义位置由 arrange 覆盖。
+func _fit_handheld() -> void:
+	var scale := ui_scale()
+	var radius := unit * KEY_REACH
+	var spacing := radius * 2. + 16. * scale
+	# 战斗指令与底边相距 177 个战场单位。A/B 的整个热区留在它的上方。
+	var bottom := safe.end.y - maxf(268. * scale, 177. * Layout.fc_scale(safe.size) + radius + 8. * scale)
+	units[0] = 84. * scale / PAD_REACH
+	centers[0] = Vector2(safe.position.x + 92. * scale, bottom - spacing * .5)
+	centers[1] = Vector2(safe.end.x - radius - 6. * scale, bottom - spacing)
+	centers[2] = Vector2(safe.end.x - maxf(radius + 8. * scale, 90. * scale), bottom)
 
 
 func _fit_custom() -> void:

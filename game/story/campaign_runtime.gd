@@ -159,7 +159,7 @@ func talk(slot: int) -> bool:
 		return true
 	if not visible(step, code, int(row.id), has_escorts(), int(row.rom)):
 		return false
-	if code in ["3A", "9E"] and Rift.offer(self, int(row.id)):
+	if Rift.offer(self, int(row.id)):
 		return true
 	if chapter == 5 and code == "R47-10" and int(row.id) == 70:
 		return meet_huang()
@@ -900,13 +900,13 @@ func try_powder(target: Vector2i) -> bool:
 
 
 func investigate() -> bool:
-	if code in ["5B", "93"] and Rift.offer(self, -1):
-		return true
 	var target := Vector2i(host.pos / 16) + Vector2i(host.facing[0])
 	if try_sluice(target, true) or try_firepot(target):
 		return true
 	# $A696 在主动使用火药时检查前方两处岩石。方向键只负责转身。
 	if try_powder(target):
+		return true
+	if Rift.offer(self, -1):
 		return true
 	if chapter != 6 or code not in ["00", "01"]:
 		return false

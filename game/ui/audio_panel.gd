@@ -15,7 +15,7 @@ var _labels := {}
 
 func setup(player: Music, songs: OptionButton):
 	music = player
-	# 手柄和触屏直接选曲，长列表也不显示 Godot 内置的文字筛选栏。
+	# 用方向键直接选曲，长列表也不显示 Godot 内置的文字筛选栏。
 	for menu in [songs, clips]:
 		menu.search_bar_enabled = false
 		menu.get_popup().allow_search = false

@@ -264,7 +264,7 @@ func run():
 			verify_member(id)
 	for id in Book.Rift.LETTERS:
 		check(Book.recruitable(id), "missing optional role " + str(id))
-	check(summaries.size() >= 48 and deliveries == summaries.size() * 6, "playable roster")
+	check(summaries.size() >= 55 and deliveries == summaries.size() * 6, "playable roster")
 	handover()
 	special_cases()
 	for arg in OS.get_cmdline_user_args():

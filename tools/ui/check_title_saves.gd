@@ -60,36 +60,28 @@ func check_slot_pages():
 		key(KEY_UP)
 		check(field.current.pos == wrapi(index - i - 1, 0, 15), "reach previous slot " + str(i))
 	var middle := Vector2(640, 361)
-	swipe(middle, middle + Vector2.RIGHT * 175.)
+	for delta in [Vector2.RIGHT * 175., Vector2.UP * 125., Vector2.DOWN * 125., Vector2.ZERO]:
+		swipe(middle, middle + delta)
+		check(field.current.id == "slots" and field.current.pos == index, "slot touches ignored")
 	swipe(middle, middle + Vector2.DOWN * 150., true)
-	check(
-		field.current.id == "slots" and field.current.pos == index,
-		"horizontal and cancelled gestures do nothing"
-	)
-	swipe(middle, middle + Vector2.UP * 125.)
-	check(field.current.id == "slots" and field.current.pos == (index + 3) % 15, "swipe up one page")
-	swipe(middle, middle + Vector2.DOWN * 125.)
-	check(field.current.id == "slots" and field.current.pos == index, "swipe down one page")
-	if shots:
-		tap_point(Vector2(640, 43))
-		check(field.current.pos == wrapi(index - 3, 0, 15), "upper page button")
-		swipe(Vector2(640, 682), Vector2(640, 682))
-		check(field.current.pos == index, "lower page button")
+	tap_point(Vector2(640, 43))
+	tap_point(Vector2(640, 682))
+	check(field.current.id == "slots" and field.current.pos == index, "no tap paging")
 
 
 func select_menu_row(index: int):
 	var menu = ui.title_screen
-	var point: Vector2 = menu.row_rect(index).get_center()
-	if not ui.touch.visible:
-		tap_point(point)
-		return
+	var before: int = menu.cursor
 	for down in [true, false]:
 		var event := InputEventScreenTouch.new()
 		event.pressed = down
-		event.position = menu.get_global_transform() * point
-		Input.parse_input_event(event)
-		Input.flush_buffered_events()
-		await process_frame
+		event.position = menu.get_global_transform() * menu.row_rect(index).get_center()
+		app._input(event)
+	await process_frame
+	check(ui.mode == ui.Mode.MENU and menu.cursor == before, "no direct menu selection")
+	for i in wrapi(index - before, 0, menu.rows.size()):
+		key(KEY_DOWN)
+	key(KEY_ENTER)
 
 
 func open_delete():
@@ -136,7 +128,7 @@ func run():
 	key(KEY_UP)
 	check(menu.cursor == 3 and menu.rows[menu.cursor] == "设置", "wrap to fourth entry")
 	await select_menu_row(2)
-	check(ui.mode == ui.Mode.COMMAND and field.current.id == "enemy_book", "third hit area opens collection")
+	check(ui.mode == ui.Mode.COMMAND and field.current.id == "enemy_book", "third command opens collection")
 	key(KEY_X)
 	check(menu.rows[menu.cursor] == "图鉴", "restore collection cursor")
 	key(KEY_UP)
@@ -211,7 +203,7 @@ func run():
 	check(menu.cursor == 2 and menu.rows[2] == "删除存档", "controller selects third entry")
 	await snap("menu")
 	await select_menu_row(menu.cursor)
-	check(field.home_load and field.current.title == "删除存档", "third hit area opens delete")
+	check(field.home_load and field.current.title == "删除存档", "third command opens delete")
 	key(KEY_DOWN)
 	ui.advance(90.)
 	check(
@@ -220,10 +212,7 @@ func run():
 	)
 	await snap("slots")
 	check_slot_pages()
-	if shots:
-		swipe(Vector2(640, 361), Vector2(640, 361))
-	else:
-		key(KEY_Z)
+	ui.touch_key(KEY_ENTER, false)
 	check_prompt(2)
 	check(field.current.title.contains("备份"), "warn about backup")
 	ui.advance(90.)
@@ -302,8 +291,8 @@ func run():
 	if shots:
 		await snap("corrupt")
 		tap_point(Vector2(640, 441))
-	else:
-		choose(1)
+		check(field.current.id == "confirm" and field.records.exists(15), "no direct delete")
+	choose(1)
 	check(not field.records.exists(15) and field.show_slots, "can remove corrupt record")
 	check(
 		(

@@ -1,6 +1,7 @@
 extends Node2D
 ## 开场和菜单共用原卡的五层题字、一把完整的剑及落定时的副标题。
 const SCREEN_SIZE := Vector2(1280, 720)
+const Layout = preload("res://game/ui/view_layout.gd")
 const LOGO := Rect2(256, 64, 768, 216)
 const LOGO_SIZE := Vector2(256, 72)
 const SHEET := Vector2i(204, 134)
@@ -40,9 +41,10 @@ func setup() -> void:
 
 
 func fit(view: Vector2) -> void:
-	var ratio := minf(view.x / SCREEN_SIZE.x, view.y / SCREEN_SIZE.y)
+	var ratio := Layout.fc_scale(view)
 	var zoom := LOGO.size.x / LOGO_SIZE.x * ratio
-	scale = Vector2.ONE * (floorf(zoom) if zoom >= 1. else zoom)
+	# 方屏直接保留原版标题占屏比例，避免 2.81 倍被截成 2 倍。
+	scale = Vector2.ONE * (floorf(zoom) if zoom >= 1. and view.x >= 1.6 * view.y else zoom)
 	var center := (view - SCREEN_SIZE * ratio) * .5 + LOGO.get_center() * ratio
 	position = (center - LOGO_SIZE * scale * .5).round()
 

@@ -38,7 +38,9 @@ static func pixel_scale(ratio: float) -> float:
 	return floorf(float(BODY) / GRID * ratio + .00001) / maxf(.001, ratio)
 
 
-func pixel_run(lines: PackedStringArray, room: float, ratio: float) -> PixelRun:
+func pixel_run(
+	lines: PackedStringArray, room: float, ratio: float, body := BODY, handheld := false
+) -> PixelRun:
 	# 同一行或同一页只选一次字号。窄列和小屏直接用同一套轮廓按屏幕像素平滑栅格化。
 	var run := PixelRun.new()
 	run.font = pixel_font()
@@ -46,11 +48,14 @@ func pixel_run(lines: PackedStringArray, room: float, ratio: float) -> PixelRun:
 	run.scale = 1.
 	run.measure(lines)
 	var dot := pixel_scale(ratio)
-	if ratio >= 1. and run.width * dot <= room + .0001:
+	# 1080 方屏上 45 像素正文向下取整倍数会缩到 32。差距超过一成时
+	# 使用同一份字形的平滑栅格，原本能整倍显示的字号仍保持清晰像素。
+	var fits_grid := not handheld or dot >= .9 * BODY / GRID
+	if ratio >= 1. and body == BODY and fits_grid and run.width * dot <= room + .0001:
 		run.scale = dot
 		run.width *= dot
 		return run
-	var fit := minf(BODY, GRID * room / maxf(1., run.width))
+	var fit := minf(body, GRID * room / maxf(1., run.width))
 	run.font = smooth_font()
 	run.points = maxi(1, floori(fit * ratio + .0001))
 	run.scale = 1. / ratio

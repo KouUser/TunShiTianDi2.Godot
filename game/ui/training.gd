@@ -59,7 +59,6 @@ func _say(id: int, body := "", key := "", confirm := true):
 	frame = -1
 	ready = false
 	field.current.rows = []
-	field.areas.clear()
 	field.queue_redraw()
 	ui.box.arrow.hide()
 	_second = key in ["9ab", "9db"]

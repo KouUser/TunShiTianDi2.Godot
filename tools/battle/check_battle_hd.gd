@@ -281,7 +281,10 @@ func check_armor():
 func check_portrait(id: int, enemy: bool, at: Vector2, width: int):
 	var screen: Image = root.get_texture().get_image()
 	var source: Image = field.army.face(id).get_image()
-	var transform: Transform2D = ui.screen.get_global_transform()
+	var transform: Transform2D = field.get_global_transform()
+	if field.current.id == "inspect":
+		var spacing := clampf(root.size.y / (transform.get_scale().y * 720.), 1., 1.5)
+		at.y = 360. + (at.y + width * .5 - 360.) * spacing - width * .5
 	var right := 0
 	var left := 0
 	for y in range(3, 45):
@@ -361,8 +364,9 @@ func verify_formation():
 	await shot("rush")
 	for side in 2:
 		for j in 5:
+			var advance := roundi(16. * clampf(720. * root.size.x / root.size.y, 768., 1280.) / 256.)
 			check(
-				stage.units[side * 5 + j].position.x + 84 == [560, 720][side],
+				stage.units[side * 5 + j].position.x + 84 == 640 + [-advance, advance][side],
 				"FC rush center " + str(side) + "/" + str(j)
 			)
 	stage.present(app, 3)
@@ -460,7 +464,8 @@ func run():
 		await shot(stage.NAMES[terrain])
 		check_field()
 	check_poses(4)
-	check_portrait(1, false, Vector2(163, 543), 156)
+	var left := maxi(163, roundi((1280. - root.size.x / stage.formation.scale.x) * .5) + 48)
+	check_portrait(1, false, Vector2(left, 543), 156)
 	if "--quick" not in args:
 		stage.present(app, 1)
 		field.clock = .23
@@ -521,15 +526,17 @@ func run():
 		var tap_point := InputEventScreenTouch.new()
 
 		tap_point.pressed = true
-		tap_point.position = field.get_global_transform() * Vector2(992, 117 + 84 * 3 + 24)
+		# 点实际第四排敌将，确认不会改变目标。
+		var card: ColorRect = stage.units[8]
+		tap_point.position = card.get_global_transform_with_canvas() * (card.pivot_offset - Vector2(0, 24))
 		app._input(tap_point)
-		check(
-			(
-				field.current.id == "inspect"
-				and is_same(field.current.extra.units[field.current.pos], field.fight.sides[1][3])
-			),
-			"finger selects exact soldier"
-		)
+		tap_point.pressed = false
+		app._input(tap_point)
+		check(field.current.id == "target" and field.current.pos == 2, "touching soldier cannot inspect")
+		ui.touch_key(KEY_RIGHT, false)
+		ui.touch_key(KEY_DOWN, false)
+		ui.touch_key(KEY_ENTER, false)
+		check(field.current.id == "inspect" and is_same(field.current.extra.units[field.current.pos], field.fight.sides[1][3]), "pad selects exact soldier")
 		key(KEY_X)
 		key(KEY_X)
 		check(

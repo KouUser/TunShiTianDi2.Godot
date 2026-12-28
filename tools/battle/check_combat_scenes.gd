@@ -96,10 +96,19 @@ func frames(v: Array):
 		for i in 5:
 			var n := 5 * side + i
 			var heel: Vector2 = stage.units[n].position + Vector2(84, 54)
-			var expected: float = (int(pos[i] if side == 0 else 240 - pos[i]) - 23) * 3 + 256 + 24
+			var raw_x: int = pos[i] if side == 0 else 240 - pos[i]
+			var expected: float = (raw_x - 23) * 3 + 256 + 24
+			var span := clampf(720. * root.size.x / root.size.y, 768., 1280.)
+			if span < 1280.:
+				# FC 按 OAM 左上角记位置，窄屏用原画宽度折算脚点并预留手标。
+				var weight := smoothstep(0., 200., 1280. - span)
+				var fc := 640. + (raw_x + 8 - 128) * span / 256.
+				expected = (
+					roundi(lerpf(expected, fc, weight)) - roundi(weight * clampf(60. - span / 16., 4., 12.))
+				)
 			if side:
 				expected = 1280 - expected
-			var target := Vector2(expected, 165 + 84 * i)
+			var target := Vector2(expected, 165 + 84 * i if span >= 1280. else stage.row_y(i) + 48)
 			var shadow: Vector2 = (
 				stage.contacts[n].position + stage.contacts[n].size * .5 - Vector2(7.5, -1.5)
 			)

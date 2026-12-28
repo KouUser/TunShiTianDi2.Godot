@@ -1,6 +1,7 @@
 extends Control
 ## 正文框宽高固定。头像和选项独立排在框外。
 const Metrics = preload("res://game/ui/dialogue_metrics.gd")
+const Layout = preload("res://game/ui/view_layout.gd")
 const MarkedText = preload("res://game/ui/marked_text.gd")
 const BODY_ROW := 36.
 const BOTTOM := 9.
@@ -62,19 +63,32 @@ func setup_skin(skin):
 
 func panel_rect() -> Rect2:
 	var screen: Control = get_parent()
-	var ratio := screen.scale.x
+	var view := get_viewport_rect().size
+	var ratio := Layout.fc_scale(view)
 	var panel := Metrics.snap(Metrics.SIZE, ratio)
-	var bottom := roundf((get_viewport_rect().size.y - screen.position.y) / ratio) - BOTTOM
-	var origin := Vector2((screen.size.x - panel.x) * .5, bottom - panel.y)
-	return Rect2(Metrics.snap(origin, ratio), panel)
+	var origin := Vector2((view.x - panel.x * ratio) * .5, view.y - (panel.y + BOTTOM) * ratio)
+	# 方屏把头像与正文当作一组居中；无头像或宽屏时正文仍在正中。
+	if portrait.visible:
+		var offset := (panel.y + SIDE_GAP) * .5 * smoothstep(0., 192., 960. - Layout.span(view))
+		origin.x += (-offset if right_side else offset) * ratio
+	elif field and field.current.get("extra", {}).has("greeting"):
+		# 柜台有三至四个选项。优先利用左侧空地，给右边的选项留出完整宽度。
+		origin.x = minf(origin.x, view.x - (panel.x + SIDE_GAP + 227. + 12.) * ratio)
+	return Rect2((origin.round() - screen.position) / screen.scale.x, panel)
 
 
 func layout():
-	var ratio: float = get_parent().scale.x
+	var ratio := Layout.fc_scale(get_viewport_rect().size)
+	if ratio <= 0.:
+		return
+	scale = Vector2.ONE * (ratio / get_parent().scale.x)
 	var rows := _page.labels if _page else words.text.split("\n")
 	var measure := _page.measure if _page else rows
 	if _skin.ui.pixel:
-		var run = _skin.chinese.pixel_run(measure, Metrics.CONTENT_WIDTH, ratio)
+		var view := get_viewport_rect().size
+		var run = _skin.chinese.pixel_run(
+			measure, Metrics.CONTENT_WIDTH, ratio, _skin.chinese.BODY, view.x <= view.y * 1.6
+		)
 		words.add_theme_font_override("font", run.font)
 		words.add_theme_font_size_override("font_size", run.points)
 		words.scale = Vector2.ONE * run.scale
@@ -123,7 +137,7 @@ func unfold(amount: float):
 
 
 func text_rect() -> Rect2:
-	return Rect2(position + board.position, board.size * board.scale)
+	return Rect2(position + board.position * scale, board.size * board.scale * scale)
 
 
 # Label 仍持有原文、可见字数和无障碍文本。只有含词名的页面才分色绘制。
@@ -191,12 +205,21 @@ func offer_choice():
 	show()
 
 
-func choice_bounds() -> Rect2:
+func choice_bounds(requested_width := 0.) -> Rect2:
 	var panel := text_rect()
-	var width := INN_CHOICE_WIDTH if field.inn.active else CHOICE_WIDTH
-	var bounds := Rect2(panel.end.x + SIDE_GAP, panel.position.y, width, panel.size.y)
-	if bounds.end.x > get_parent().size.x - 20.:
-		bounds.position = Vector2(panel.end.x - width, panel.position.y - panel.size.y - 12.)
+	var width := (
+		requested_width if requested_width > 0. else (INN_CHOICE_WIDTH if field.inn.active else CHOICE_WIDTH)
+	)
+	width *= scale.x
+	var bounds := Rect2(panel.end.x + SIDE_GAP * scale.x, panel.position.y, width, panel.size.y)
+	var screen: Control = get_parent()
+	var right := (get_viewport_rect().size.x - screen.position.x) / screen.scale.x
+	var available := right - 12. * scale.x - bounds.position.x
+	# 单字「是／否」仍可与不带头像的对白并排。带头像或多字菜单放不下时移到上方。
+	if available >= (96. if requested_width == 0. else 184.) * scale.x:
+		bounds.size.x = minf(width, available)
+	elif bounds.size.x > available:
+		bounds.position = Vector2(panel.end.x - width, panel.position.y - panel.size.y - 12. * scale.x)
 	return bounds
 
 

@@ -1,5 +1,5 @@
 extends "res://game/battle/battle_paint.gd"
-const Hit = preload("res://game/ui/field_input.gd").Hit
+const Layout = preload("res://game/ui/view_layout.gd")
 ## 行军页与一代的 1920×1080 设计坐标等比，二代无兵粮，资源栏只显示实际数值。
 const RIGHT := Rect2(982, 60, 198, 373)
 const TEAM := Rect2(767, 87, 173, 133)
@@ -43,6 +43,39 @@ const STORY_ITEM_HINTS := {
 }
 const HEALING_HINTS := {84: 100, 85: 500, 86: 1000, 87: 4500, 89: 1000, 90: 4500}
 
+var compact_overview := false
+var compact_settings := false
+
+
+func page_width(control, view: Vector2) -> float:
+	compact_overview = false
+	compact_settings = false
+	if view.x > view.y * 1.6:
+		return Layout.DESIGN.x
+	var page: Dictionary = control.current
+	if (
+		control.pages[0].id == "root"
+		and (
+			page.id in ["root", "team", "arts"]
+			or (page.id == "members" and page.extra.ids == control.s.order)
+		)
+	):
+		compact_overview = true
+		return Layout.FC_WIDTH
+	if page.id in ["config", "mapping", "settings"]:
+		compact_settings = true
+		return 912.
+	if page.id in ["inspect", "enemy_detail", "officer", "enemy_book"]:
+		return 1184.
+	if (
+		page.id
+		in ["order", "slots", "equip", "wear", "magic", "packs", "bag", "offers", "withdraw", "deposit"]
+	):
+		return 1120.
+	if page.id in ["confirm", "notice"] and not page.extra.get("story", false) and not control.ui.box.visible:
+		return 1120. if control.pages[0].id in ["slots", "market"] else Layout.FC_WIDTH
+	return Layout.DESIGN.x
+
 
 func render(control):
 	s = army.state
@@ -52,7 +85,7 @@ func render(control):
 		var choosing: bool = not p.rows.is_empty()
 		if ui.inn.counter if p.id == "inn" else (choosing or ui.training.line in [0x99, 0x41, 0x9c, 0x9d]):
 			var bounds: Rect2 = ui.ui.box.choice_bounds()
-			choices(bounds, ["是", "否"], p.pos, choosing, 2, 30, true)
+			_dialogue_choices(bounds, ["是", "否"], choosing, 2, true)
 			var x := bounds.end.x - 227.
 			var y: float = bounds.position.y - ui.ui.box.cash_offset()
 			frame(x, y, 227, 70)
@@ -64,16 +97,15 @@ func render(control):
 		return
 	if p.extra.has("greeting"):
 		# 与训练所、客栈共用对白锚点。四项菜单多留一行，底边仍与对白齐平。
-		var bounds: Rect2 = ui.ui.box.choice_bounds()
-		bounds.size.x = 227
+		var bounds: Rect2 = ui.ui.box.choice_bounds(227.)
 		if p.rows.size() == 4:
-			bounds = bounds.grow_side(SIDE_TOP, 42)
-		choices(bounds, p.rows, p.pos, true, 4, 27)
+			bounds = bounds.grow_side(SIDE_TOP, 42. * ui.ui.box.scale.x)
+		_dialogue_choices(bounds, p.rows, true, 4)
 		return
 	if p.extra.get("story", false) or p.extra.get("record_question", false):
 		# 右侧选项框与对白框等高，保留说话人和整页台词。
 		if ui.visible_letters() < 0:
-			choices(ui.ui.box.choice_bounds(), p.rows, p.pos)
+			_dialogue_choices(ui.ui.box.choice_bounds(), p.rows)
 		return
 	if ui.combat:
 		if p.id == "inspect":
@@ -111,14 +143,13 @@ func render(control):
 			p = ui.pages[-2]
 			records()
 			p = saved
-			ui.areas.clear()
 		ui.cover_window(Color(0, 0, 0, .52))
 		frame(310, 205, 660, 105)
 		text(340, 258, 600, ui.info if p.id == "notice" else p.title, 30, WHITE, 1)
 		choices(Rect2(494, 327, 292, 67 * p.rows.size() + 28), p.rows, p.pos)
 		return
 	elif p.id in ["config", "settings", "mapping"]:
-		if not ui.home_load:
+		if not ui.home_load and not compact_settings:
 			commands()
 		settings()
 	elif (
@@ -140,6 +171,12 @@ func render(control):
 		facility()
 	if ui.info and p.id not in ["equip", "wear", "magic"]:
 		msg(ui.info, 648)
+
+
+func _dialogue_choices(bounds: Rect2, rows: Array, active := true, cap := 8, pinned := false):
+	choice_scale = ui.ui.box.scale.x
+	choices(bounds, rows, p.pos, active, cap, 27 if cap == 4 else 30, pinned)
+	choice_scale = 1.
 
 
 func resources():
@@ -194,10 +231,8 @@ func order_column(x: int, title: String, ids: Array, selectable: bool):
 		var tint := WHITE if army.standing(id) or id == army.LADY else DIM
 		text(x + 36, y, 128, member_label(id), 28, tint)
 		text(x + 168, y, 207, "同行" if id == army.LADY else "%d/%d" % [hp, army.maximum(id)], 28, tint, 2)
-		if selectable:
-			if p.pos == i:
-				cursor(x + 14, y)
-			hit(r, i)
+		if selectable and p.pos == i:
+			cursor(x + 14, y)
 
 
 const Progress = preload("res://game/story/story_progress.gd")
@@ -229,6 +264,9 @@ func stage_name(state: Dictionary) -> String:
 
 
 func overview():
+	if compact_overview:
+		_handheld_overview()
+		return
 	frame(100, 60, 867, 600)
 	var id: int = army.leader()
 	face(180, 108, id, 134)
@@ -243,7 +281,6 @@ func overview():
 			frame(130, 263, 395, 367)
 			text(150, 417, 355, "队列已排好", 30, GOLD, 1)
 			text(150, 478, 355, "确认返回地图", 26, WHITE, 1)
-			hit(Rect2(100, 60, 867, 600), 0)
 		else:
 			text(537, 143, 210, "选择第 %d 位" % (placed.size() + 1), 26, GOLD, 2)
 			if not p.extra.placed.is_empty():
@@ -292,10 +329,8 @@ func overview():
 			ink,
 			2
 		)
-		if p.id == "members":
-			if p.pos == i:
-				cursor(203, y)
-			hit(Rect2(190, y - row_height * .5, 504, row_height), i)
+		if p.id == "members" and p.pos == i:
+			cursor(203, y)
 	text(768, 293, 122, "军师", 30, DIM, 1)
 	if s.advisor:
 		face(763, 330, s.advisor, 134)
@@ -313,6 +348,85 @@ func overview():
 	if p.id == "members":
 		var title: String = {"部将": "查看部将", "装备": "为谁装备？"}.get(p.title, p.title)
 		text(508, 174, 239 if team else 421, title, 26, GOLD, 2)
+
+
+func _handheld_overview() -> void:
+	var width := roundi(Layout.span(ui.get_viewport_rect().size)) - 36
+	var x := 640 - width / 2
+	var right := x + width
+	var leader: int = army.leader()
+	frame(x, 18, width, 148)
+	face(x + 19, 36, leader, 112)
+	text(x + 152, 61, 160, "大将", 26, DIM)
+	text(x + 152, 120, 180, member_label(leader))
+	if ui.pages.size() > 1 and ui.pages[1].id in ["team", "arts"]:
+		var sub: Dictionary = ui.pages[1]
+		choices(Rect2(right - 211, 28, 196, 128), sub.rows, sub.pos, p.id == sub.id)
+	elif p.id == "members":
+		text(x + 333, 91, width - 361, p.title, 30, GOLD, 2)
+	else:
+		var chapter: String = ui.ui.wu.area_title() if ui.ui.wu.active else chapter_label(s)
+		var clue: String = ui.ui.wu.objective() if ui.ui.wu.active else ui.ui.campaign.goal()
+		if not ui.ui.wu.active:
+			chapter += " · " + ui.host.maps[ui.host.index].name
+			clue = clue.get_slice(" · ", 0) if clue.contains(" · ") or s.chapter == 1 else ""
+		text(x + 333, 61, width - 360, chapter, 27, GOLD, 2)
+		if not clue.is_empty():
+			text(x + 333, 120, width - 360, clue if ui.ui.wu.active else "线索　" + clue, 25, DIM, 2)
+	var side_space := ceili((width + 36.) * .132) - 18 if ui.ui.touch.visible else 0
+	var commands_x := right - 174 - side_space
+	var rows: Array = ui.pages[0].rows
+	choices(
+		Rect2(commands_x, 178, 174, 390),
+		rows,
+		p.pos if p.id == "root" else ui.command,
+		p.id == "root",
+		rows.size()
+	)
+	var list_x := x + side_space
+	var list_width := commands_x - list_x - 12
+	frame(list_x, 178, list_width, 390)
+	var body := Rect2(list_x + 14, 191, list_width - 28, 364)
+	var count := maxi(1, s.order.size())
+	var name_width := mini(200, roundi(list_width * .39))
+	for i in s.order.size():
+		var k: int = s.order[i]
+		var hp: int = army.member(k).hp
+		var escort := k == Army.LADY
+		var area := row(body, i, count)
+		var y := area.get_center().y - (12. if count <= 5 else 0.)
+		var cap: int = army.maximum(k) if not escort else 1
+		var color := WHITE if escort or hp * 2 > cap else (RED if hp * 4 <= cap else GOLD)
+		if p.id == "members" and p.pos == i:
+			cursor(area.position.x + 5, y)
+		text(list_x + 44, y, name_width, ("" if army.standing(k) or escort else "：") + member_label(k))
+		text(
+			list_x + 50 + name_width,
+			y,
+			list_width - name_width - 78,
+			"同行" if escort else ("阵亡" if not hp else "%d / %d" % [hp, cap]),
+			30,
+			color,
+			2
+		)
+		if count <= 5 and not escort:
+			gauge(
+				Rect2(list_x + 44, y + 24, list_width - 72, 11),
+				float(hp) / maxi(cap, 1),
+				Color(config.palette[0x25])
+			)
+	frame(x, 580, width, 124)
+	var cell := (width - 44) / 3
+	var advisor: String = army.who(s.advisor) if s.advisor else "未任命"
+	var keys := ["军师", "谋略", "阵形", "历练", "经验", "金钱"]
+	var values := [
+		advisor, "%d/%d" % [army.available(), army.capacity()], army.formation(), s.level, s.xp, s.gold
+	]
+	for i in 6:
+		var left := x + 22 + (i % 3) * cell
+		var y := 616 + (i / 3) * 51
+		text(left, y, 65, keys[i], 25, DIM)
+		text(left + 70, y, cell - 84, values[i], 26, WHITE, 2)
 
 
 func book_sprite(unit: Dictionary, x: int, y: int, scale: int):
@@ -345,7 +459,6 @@ func enemy_book() -> void:
 	line(466, 594, 687)
 	var reply := "确认返回" if unit.has("wu_id") else "确认查看详情"
 	text(466, 627, 687, ("上下选择　　左右翻页　　" if total > 1 else "上下选择　　") + reply, 25, DIM, 1)
-	hit(Rect2(426, 56, 770, 608), p.pos)
 
 
 func _draw_book_index(units: Array, page: int, count: int, total: int) -> void:
@@ -367,7 +480,6 @@ func _draw_book_index(units: Array, page: int, count: int, total: int) -> void:
 		if unlocked:
 			book_sprite(units[i], 201, y - 23, 3)
 		text(259, y, 120, p.rows[i], 28, GOLD if selected else (WHITE if unlocked else DIM))
-		hit(Rect2(102, y - 27, 290, 54), i)
 	line(110, 594, 274)
 	if total > 1:
 		pager(247, 627, count, 138)
@@ -503,6 +615,8 @@ func detail_values(stats: Dictionary, sp: int, inspecting: bool) -> Array:
 
 
 func detail(id: int, unit := {}):
+	var height: float = ui.get_viewport_rect().size.y / ui.get_global_transform().get_scale().y
+	row_spacing = clampf(height / 720., 1., 1.5)
 	var enemy: bool = not unit.is_empty() and unit.side == 1
 	var raw: Dictionary = unit if unit.has("wu_id") else army.officer(id)
 	var stats: Dictionary = army.stats(id) if unit.is_empty() else unit
@@ -538,10 +652,11 @@ func detail(id: int, unit := {}):
 		var y := 87 + i * 47
 		text(451, y, 65, ["武力", "智力", "速度", "攻击", "防御", "谋略"][i], 26, DIM)
 		text(514, y, 65, values[i], 26, WHITE, 2)
-		ui.draw_rect(Rect2(596, y - 8, 195, 16), Color("4e4b4b"))
-		ui.draw_rect(Rect2(596, y - 8, 195 * minf(1., values[i] / 255.), 16), Color("e7a24a"))
+		ui.draw_rect(Rect2(596, page_y(y) - 8, 195, 16), Color("4e4b4b"))
+		ui.draw_rect(Rect2(596, page_y(y) - 8, 195 * minf(1., values[i] / 255.), 16), Color("e7a24a"))
 	_detail_gear(id, unit, enemy, collected)
 	_detail_skills(id, unit, raw, enemy, collected)
+	row_spacing = 1.
 
 
 func _detail_gear(id: int, unit: Dictionary, enemy: bool, collected: bool) -> void:
@@ -609,8 +724,6 @@ func _detail_skills(id: int, unit: Dictionary, raw: Dictionary, enemy: bool, col
 	if p.rows.size() > 1:
 		cursor(57, 360, "left", 12, 21)
 		cursor(1209, 360)
-		hit(Rect2(0, 30, 80, 660), Hit.PREVIOUS)
-		hit(Rect2(1200, 30, 80, 660), Hit.NEXT)
 
 
 func _enemy_column(x: int, width: int, caption: String) -> void:
@@ -654,13 +767,14 @@ func _enemy_drops(preview: Battle.DropPreview, slot: int) -> void:
 
 	# 北伐补判属于全队，列在三栏下方，不改变切换武将时的面板位置。
 	if preview.late_rate > 0.:
-		text(24, 697, 144, "全队额外掉落", 22, GOLD, 1)
-		text(180, 697, 240, "普通掉落全空时才判定", 22, DIM, 1)
-		text(430, 697, 120, "每件 " + _drop_percent(preview.late_rate), 22, GOLD, 1)
+		var margin := 50 if row_spacing > 1. else 0
+		text(24 + margin, 697, 144, "全队额外掉落", 22, GOLD, 1)
+		text(180 + margin, 697, 240, "普通掉落全空时才判定", 22, DIM, 1)
+		text(430 + margin, 697, 120, "每件 " + _drop_percent(preview.late_rate), 22, GOLD, 1)
 		var names := PackedStringArray()
 		for item in Battle.LATE_GEAR:
 			names.append(army.item(item).name)
-		text(564, 697, 696, "　".join(names), 22, WHITE, 1)
+		text(564 + margin, 697, 696 - 2 * margin, "　".join(names), 22, WHITE, 1)
 
 
 func lessons(x: int, w: int, caption: String, entries: Array, columns: int):
@@ -729,8 +843,6 @@ func equipment_profile(id: int, a: Dictionary, preview: Dictionary):
 	if ui.can_switch_wearer():
 		cursor(121, 105, "left")
 		cursor(267, 105)
-		hit(Rect2(110, 73, 90, 64), Hit.PREVIOUS_PAGE)
-		hit(Rect2(200, 73, 90, 64), Hit.NEXT_PAGE)
 	text(300, 105, 65, "擅长", 26, DIM)
 	text(369, 105, 148, army.WEAPONS[army.officer(id).weapon] + "类", 26, WHITE, 2)
 	face(128, 185, id, 144)
@@ -756,15 +868,12 @@ func equipment_profile(id: int, a: Dictionary, preview: Dictionary):
 		text(370, y, 147, label, 26, tint, 2)
 
 
-# 页码和两侧箭头使用同一块点击区域，触屏与左右键走同一个翻页入口。
 func pager(center: int, y: int, count: int, reach := 113):
 	var page: int = p.pos / count + 1
 	var pages := ceili(float(p.rows.size()) / count)
 	cursor(center - reach + 19, y, "left")
 	cursor(center + reach - 31, y)
 	text(center - 73, y, 146, "%d / %d" % [page, pages], 25, DIM, 1)
-	hit(Rect2(center - reach, y - 25, reach, 50), Hit.PREVIOUS_PAGE)
-	hit(Rect2(center, y - 25, reach, 50), Hit.NEXT_PAGE)
 
 
 func equipment():
@@ -784,14 +893,12 @@ func equipment():
 			var x := 571 + i * 184
 			if p.pos == i:
 				cursor(x + 5, 105)
-			hit(Rect2(x, 72, 184, 74), i)
 			text(x + 16, 105, 152, ["最强装备", "全部卸下"][i], 26, WHITE, 1)
 		note = "穿戴最强的可用装备" if p.pos == 0 else "卸下这位武将的全部装备"
 		for i in GEAR_NAMES.size():
 			var bounds := row(list, i, GEAR_NAMES.size())
 			var y := bounds.get_center().y
 			var k: int = slots[i]
-			hit(bounds, i + 2)
 			if p.pos == i + 2:
 				cursor(574, y)
 				note = item_hint(k) if k else ("每格可装备一件宝物" if i >= army.TREASURE else "选择" + GEAR_NAMES[i])
@@ -807,7 +914,6 @@ func equipment():
 		var first: int = p.pos / ui.WEAR_PAGE * ui.WEAR_PAGE
 		for j in range(first, mini(first + ui.WEAR_PAGE, p.rows.size())):
 			var bounds := row(list, j - first, ui.WEAR_PAGE + 1)
-			hit(bounds, j)
 			if j == p.pos:
 				cursor(574, bounds.get_center().y)
 			text(600, bounds.get_center().y, 329, p.rows[j], 26)
@@ -846,7 +952,7 @@ func inventory():
 	var page: int = selection / ui.packs.PAGE
 	var first: int = page * ui.packs.PAGE
 	var total: int = ceili(float(items.size()) / ui.packs.PAGE)
-	_draw_inventory_groups(menu, top, dy, active, focused)
+	_draw_inventory_groups(menu, top, dy, focused)
 	var height := 577 + dy - top
 	frame(373, top, 807, height)
 	var list := Rect2(390, top + 21, 773, height - 42)
@@ -865,8 +971,6 @@ func inventory():
 			ui.draw_rect(rect, Color("484036"))
 			if active:
 				cursor(395, y)
-		if active:
-			ui.areas.append([rect, Hit.BAG_ENTRY, i])
 		inventory_line(group.id, entry, y, selected, selling)
 	frame(373, 593 + dy, 807, 67)
 	var start := 592 if total > 1 else 400
@@ -877,14 +981,11 @@ func inventory():
 		text(429, 627 + dy, 113, "%d / %d" % [page + 1, total], 25, DIM, 1)
 		cursor(411, 627 + dy, "left", 10, 17)
 		cursor(560, 627 + dy, "right", 10, 17)
-		if active:
-			ui.areas.append([Rect2(385, 603 + dy, 100, 49), Hit.BAG_PAGE, -1])
-			ui.areas.append([Rect2(485, 603 + dy, 100, 49), Hit.BAG_PAGE, 1])
 	if not active and not selling:
 		inventory_options()
 
 
-func _draw_inventory_groups(menu: Dictionary, top: int, dy: int, active: bool, focused: bool) -> void:
+func _draw_inventory_groups(menu: Dictionary, top: int, dy: int, focused: bool) -> void:
 	var groups: Array = menu.extra.groups
 	frame(100, top, 258, 660 + dy - top)
 	text(129, top + 44, 112, "道具", 32, GOLD)
@@ -906,8 +1007,6 @@ func _draw_inventory_groups(menu: Dictionary, top: int, dy: int, active: bool, f
 			ui.draw_rect(rect.grow(-1), Color("484036"))
 			if not focused:
 				cursor(121, y)
-		if active:
-			ui.areas.append([rect, Hit.BAG_GROUP, i])
 		text(143, y, 100 if person else 128, group.label, 27, GOLD if selected else WHITE)
 		var count: String = army.inventory_count(group.id) if person else str(group.items.size())
 		text(248, y, 80, count, 24, GOLD if selected else DIM, 2)
@@ -998,7 +1097,6 @@ func inventory_options(in_shop := false):
 	for i in p.rows.size():
 		var r := row(Rect2(left + 13, top + 72, width - 26, height - 85), i, p.rows.size())
 		var y := r.get_center().y
-		hit(r, i)
 		if i == p.pos:
 			ui.draw_rect(r, Color("484036"))
 			cursor(left + 21, y)
@@ -1045,8 +1143,6 @@ func _draw_transfer_count():
 	if maximum > 1:
 		cursor(LEFT + 177, 313, "left", 15, 24)
 		cursor(LEFT + 404, 313, "right", 15, 24)
-		hit(Rect2(LEFT + 145, 277, 80, 72), Hit.PREVIOUS)
-		hit(Rect2(LEFT + 371, 277, 80, 72), Hit.NEXT)
 	text(LEFT + 226, 313, 144, "%d / %d" % [p.rows[p.pos], maximum], 32, GOLD, 1)
 	line(LEFT + 28, 354, 416)
 	var confirm := Rect2(LEFT + 28, 365, 201, 57)
@@ -1055,8 +1151,6 @@ func _draw_transfer_count():
 	cursor(confirm.position.x + 36, confirm.get_center().y)
 	text(confirm.position.x, confirm.get_center().y, confirm.size.x, "确定", 27, GOLD, 1)
 	text(cancel.position.x, cancel.get_center().y, cancel.size.x, "取消", 27, WHITE, 1)
-	hit(confirm, Hit.ACCEPT)
-	hit(cancel, Hit.BACK)
 
 
 func magic():
@@ -1068,21 +1162,31 @@ func magic():
 		var y := 106 + 59 * (i - first)
 		if i == p.pos:
 			cursor(156, y)
-		hit(Rect2(137, y - 27, 806, 55), i)
-		text(189, y, 400, spell.name)
-		text(667, y, 161, "消耗", 26, DIM)
-		text(806, y, 66, spell.cost, 26, WHITE, 2)
+		var current := Army.same_formation(list[i], s.form)
+		text(189, y, 400, spell.name, 30, DIM if current else WHITE)
+		if current:
+			text(667, y, 205, "当前阵型", 26, GOLD, 2)
+		else:
+			text(667, y, 161, "消耗", 26, DIM)
+			text(806, y, 66, spell.cost, 26, WHITE, 2)
 	frame(100, 525, 867, 135)
 	text(135, 566, 580, "军师　" + army.who(s.advisor))
 	text(653, 566, 277, "谋　%d/%d" % [army.available(), army.capacity()], 26, WHITE, 2)
 	var paged: bool = list.size() > ui.MAGIC_PAGE
 	if paged:
 		pager(828, 618, ui.MAGIC_PAGE)
+	var hint: String = ui.info
+	if not hint:
+		hint = (
+			"无需重复布阵"
+			if Army.same_formation(list[p.pos], s.form)
+			else spell_hint(list[p.pos], army.stats(s.advisor))
+		)
 	text(
 		135,
 		618,
 		568 if paged else 800,
-		ui.info if ui.info else spell_hint(list[p.pos], army.stats(s.advisor)),
+		hint,
 		26,
 		GOLD if ui.info else DIM
 	)
@@ -1138,7 +1242,6 @@ func facility():
 	var list := Rect2(646, top + 13, 451, height - 86)
 	for i in range(first, mini(first + ui.FACILITY_PAGE, p.rows.size())):
 		var bounds := row(list, i - first, ui.FACILITY_PAGE)
-		hit(bounds, i)
 		if i == p.pos:
 			cursor(658, bounds.get_center().y)
 		text(685, bounds.get_center().y, 373, p.rows[i], 30, GOLD if i == p.pos else WHITE, 1)
@@ -1159,13 +1262,10 @@ func records():
 	line(154, 681, 445)
 	line(681, 681, 445)
 	cursor(626, 682, "Cursor", 28, 17)
-	hit(Rect2(540, 14, 200, 54), Hit.PREVIOUS_PAGE)
-	hit(Rect2(540, 658, 200, 49), Hit.NEXT_PAGE)
 	for i in count:
 		var slot: int = page * count + i
 		var y := 69 + 197 * i
 		var rect := Rect2(127, y, 1026, 193)
-		hit(rect, slot)
 		var chosen: bool = slot == p.pos
 		var color := Color("ebcb86") if chosen else WHITE
 		if chosen:
@@ -1253,12 +1353,6 @@ func _counter_bar(summary: String, question: String, options: Array, selected_in
 		if selected and confirming:
 			cursor(r.position.x + 8, y)
 		text(r.position.x, y, r.size.x, options[i], 27, GOLD if selected else DIM, 1)
-		if ui.counter_list():
-			hit(r, Hit.ACCEPT if i == 0 else Hit.BACK)
-		elif confirming:
-			hit(r, i)
-		elif p.id in ["offers", "members", "packs", "bag"]:
-			ui.areas.append([r, Hit.MARKET_TAB, i])
 	var box := SHOP_DIALOGUE
 	frame(box.position.x, box.position.y, box.size.x, box.size.y)
 	text(box.position.x + 25, box.position.y + 33, 200, ui.pages[0].title, 26, GOLD)
@@ -1299,7 +1393,6 @@ func counter_list():
 	for i in range(first, mini(first + ui.FACILITY_PAGE, p.rows.size())):
 		var y := SHOP_TOP + 96 + 48 * (i - first)
 		var rect := Rect2(116, y - 23, 419, 46)
-		hit(rect, i)
 		if i == p.pos:
 			ui.draw_rect(rect, Color("484036"))
 			cursor(123, y)
@@ -1414,8 +1507,6 @@ func shopping():
 		var id: int = s.order[index]
 		var y: int = SHOP_TOP + (97 if replacing else 90 + 43 * index)
 		var rect := Rect2(580, y - 21, 584, 42)
-		if picking:
-			hit(rect, index)
 		if receiver == index:
 			ui.draw_rect(rect, Color("484036"))
 			if picking:
@@ -1435,8 +1526,6 @@ func _draw_goods(panel: Dictionary, stock: Array, item_id: int) -> void:
 		var goods: Dictionary = army.item(stock[i])
 		var y := SHOP_TOP + 98 + 51 * i
 		var rect := Rect2(116, y - 23, 419, 46)
-		if p.id == "offers":
-			hit(rect, i)
 		if panel.pos == i:
 			ui.draw_rect(rect, Color("484036"))
 			if p.id == "offers":
@@ -1458,8 +1547,6 @@ func _draw_shop_stash(item_id: int, receiver: int, picking: bool) -> void:
 			held += entry[1]
 	var y := SHOP_LIST_BOTTOM - 44
 	var stash := Rect2(580, y - 23, 584, 46)
-	if picking:
-		hit(stash, s.order.size())
 	if receiver == s.order.size():
 		ui.draw_rect(stash, Color("484036"))
 		if picking:
@@ -1546,7 +1633,7 @@ func _counter_hint(prompt: String) -> void:
 
 
 func settings():
-	var dx := 106 if ui.home_load else 0
+	var dx := 106 if ui.home_load or compact_settings else 0
 	var height := mini(490, 88 * p.rows.size())
 	var body_height := height + 33 if ui.home_load else 523
 	var top := roundi((720 - 77 - body_height) * .5)
@@ -1573,8 +1660,15 @@ func settings():
 			text(590 + dx, y, 214, option[1], 27, color, 1)
 			if p.rows[i] != ui.Options.Option.TOUCH_LAYOUT:
 				cursor(560 + dx, y, "left", 14, 21)
-				ui.areas.append([Rect2(523 + dx, rect.position.y, 93, rect.size.y), Hit.DECREASE, i])
 			cursor(822 + dx, y)
+			# 只给虚拟按键的三项设置保留直接触摸，左箭头优先于整行。
+			if p.rows[i] in [
+				ui.Options.Option.TOUCH_STYLE, ui.Options.Option.SWAP_TOUCH, ui.Options.Option.TOUCH_LAYOUT
+			]:
+				if p.rows[i] != ui.Options.Option.TOUCH_LAYOUT:
+					ui.touch_options.append([Rect2(523 + dx, rect.position.y, 93, rect.size.y), i, -1])
+				var bounds_for_touch := rect.grow_individual(-100., 0., -100., 0.) if compact_settings else rect
+				ui.touch_options.append([bounds_for_touch, i, 1])
 			if p.pos == i:
 				cursor(244 + dx, y)
 		else:
@@ -1586,4 +1680,3 @@ func settings():
 				text(574 + dx, y, 264, "..." if ui.listening == i else label, 27, color, 1)
 			if p.pos == i:
 				cursor(244 + dx, y)
-		hit(rect, i)

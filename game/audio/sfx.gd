@@ -15,6 +15,7 @@ const WATER := 0x31
 const STONE := 0x32
 const RESTORE := 0x33
 const CAST := 0x34
+const SAVE := 0x36
 const THUNDER := 0x3b
 const VOICES := 8
 const MAX_TAILS := 24

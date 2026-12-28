@@ -29,6 +29,12 @@ static func enabled() -> bool:
 	return preload("res://game/ui/touch_layout.gd").phone_view()
 
 
+# Windows 的 ANGLE 路径只有 16 个片元纹理单元。俯视图沿用同一套分区材质，
+# 不切换手机视口，桌面分辨率、触控大小与低视角渲染保持原样。
+static func split_flat() -> bool:
+	return enabled() or RenderingServer.get_current_rendering_driver_name() == "opengl3_angle"
+
+
 static func ground_shader(area) -> Shader:
 	if area.kind == 0:
 		return WORLD

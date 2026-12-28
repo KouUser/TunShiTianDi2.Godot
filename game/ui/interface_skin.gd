@@ -18,6 +18,13 @@ var icons := {}
 var chinese: Chinese
 var bars := {}
 var bar_source: Image
+## 资料页在方屏上展开行距。只调整坐标，头像与字形始终等比。
+var row_spacing := 1.
+var choice_scale := 1.
+
+
+func page_y(y: float) -> float:
+	return 360. + (y - 360.) * row_spacing
 
 
 func setup(control):
@@ -63,10 +70,13 @@ func draw_label(
 ):
 	if label.is_empty() or visible_count == 0:
 		return
+	y = page_y(y)
+	var type_scale := maxf(choice_scale, minf(row_spacing, 1.25))
 	# 按全文确定字号，避免长句逐字显示时中途缩放。
 	var ink := label if visible_count < 0 else label.left(visible_count)
 	if not ui.pixel:
 		var system_font: Font = ui.get_theme_default_font()
+		pt = roundi(pt * type_scale)
 		var points := clampi(
 			floori(pt * w / maxf(1., system_font.get_string_size(label, 0, -1, pt).x)), 1, pt
 		)
@@ -74,7 +84,10 @@ func draw_label(
 		ui.draw_string(system_font, Vector2(x, baseline + offset_y), ink, align, w, points, color)
 		return
 	var ratio: float = ui.get_global_transform().get_scale().x
-	var run := chinese.pixel_run(PackedStringArray([label]), w, ratio)
+	var view: Vector2 = ui.get_viewport_rect().size
+	var run := chinese.pixel_run(
+		PackedStringArray([label]), w, ratio, roundi(Chinese.BODY * type_scale), view.x <= view.y * 1.6
+	)
 	var top := roundf((y + offset_y - run.points * run.scale * .5) * ratio) / ratio
 	var left := roundf((x + (w - run.width) * align * .5) * ratio) / ratio
 	ui.draw_set_transform(Vector2(left, top), 0, Vector2.ONE * run.scale)
@@ -83,6 +96,8 @@ func draw_label(
 
 
 func frame(x: float, y: float, w: float, h: float, portrait := false):
+	y = page_y(y)
+	h *= row_spacing
 	var tex: Texture2D = icons.PortraitBoard if portrait else icons.Board
 	var border := 10 if portrait else 11
 	var scale := 1.5 if portrait else 18. / 11.
@@ -104,7 +119,7 @@ func frame(x: float, y: float, w: float, h: float, portrait := false):
 
 
 func cursor(x: float, y: float, dir := "right", w := 12, h := 21):
-	ui.draw_texture_rect(icons[dir], Rect2(roundf(x), roundf(y - h * .5), w, h), false)
+	ui.draw_texture_rect(icons[dir], Rect2(roundf(x), roundf(page_y(y) - h * .5), w, h), false)
 
 
 func face(x: float, y: float, id: int, width: float, framed := false, enemy := false):
@@ -115,13 +130,14 @@ func portrait(x: float, y: float, tex: Texture2D, width: float, framed: bool, on
 	if not tex:
 		return
 	var flip := preload("res://game/ui/dialogue_metrics.gd").flip_face(tex, on_right)
-	ui.draw_texture_rect(tex, Rect2(x, y, -width if flip else width, width), false)
+	var top := page_y(y + width * .5) - width * .5
+	ui.draw_texture_rect(tex, Rect2(x, top, -width if flip else width, width), false)
 	if framed:
 		frame(x, y, width, width, true)
 
 
 func line(x: float, y: float, w: float):
-	ui.draw_rect(Rect2(x, y, w, 2), RULE)
+	ui.draw_rect(Rect2(x, page_y(y), w, 2), RULE)
 
 
 func gauge(rect: Rect2, fraction: float, ink: Color, enemy := false, edge := 0., marks := 0):
@@ -155,10 +171,6 @@ func gauge(rect: Rect2, fraction: float, ink: Color, enemy := false, edge := 0.,
 	ui.draw_texture_rect_region(tex, rect, source)
 
 
-func hit(bounds: Rect2, index: int):
-	ui.areas.append([bounds, index])
-
-
 func row(bounds: Rect2, i: int, count: int) -> Rect2:
 	var h := bounds.size.y / count
 	return Rect2(bounds.position.x, bounds.position.y + i * h, bounds.size.x, h)
@@ -173,8 +185,6 @@ func choices(bounds: Rect2, rows: Array, selected: int, active := true, cap := 8
 	var inner := bounds.grow(-13)
 	for i in range(first, first + count):
 		var r := row(inner, i - first, count)
-		if active:
-			hit(r, i)
 		if i == selected and (active or pinned):
 			cursor(r.position.x, r.get_center().y)
 		var ink := GOLD if i == selected and not active and not pinned else WHITE

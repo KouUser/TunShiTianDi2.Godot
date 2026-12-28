@@ -59,10 +59,10 @@ func widths(label: String, line: String):
 # 白色笔画至框外缘。扫描整页并排除原版边角与底部光标。
 func margins(box: Rect2, label: String):
 	var img := root.get_texture().get_image()
-	var scale: float = ui.screen.scale.x
-	var start: Vector2i = Vector2i((ui.screen.position + box.position * scale).round())
-	var end: Vector2i = Vector2i((ui.screen.position + box.end * scale).round())
 	var field_box := label.begins_with("field_")
+	var scale: float = ui.box.get_global_transform().get_scale().x if field_box else ui.screen.scale.x
+	var start: Vector2i = Vector2i((ui.screen.position + box.position * ui.screen.scale.x).round())
+	var end: Vector2i = Vector2i((ui.screen.position + box.end * ui.screen.scale.x).round())
 	var expected := Vector2i((Vector2(496, 152 if field_box else 156) * scale).round())
 	var margin := roundi(24. * scale)
 	check(end - start == expected, label + " fixed frame " + str(end - start))
@@ -120,10 +120,11 @@ func check_rows(pixel: bool, battle: bool):
 			ui.words.visible_characters = 1
 			ui.box.layout()
 			ui.box.reveal()
+			var ratio := minf(root.size.x / 768., root.size.y / 720.)
 			check(
 				(
 					ui.box.text_rect() == full
-					and full.size.is_equal_approx(Metrics.snap(Vector2(496, 152), ui.screen.scale.x))
+					and (full.size * ui.screen.scale).is_equal_approx((Vector2(496, 152) * ratio).round())
 				),
 				"stable page size " + tag
 			)
@@ -150,8 +151,16 @@ func check_rows(pixel: bool, battle: bool):
 			),
 			"Guan Yu portrait and text"
 		)
+		var speaking: Rect2 = ui.box.text_rect()
 		check(
-			ui.portrait.position.y == 0 and ui.portrait.size.is_equal_approx(Vector2.ONE * frame.size.y),
+			speaking.size == frame.size and speaking.position.y == frame.position.y,
+			tag + " same size and bottom with face"
+		)
+		check(
+			(
+				ui.portrait.position.y == 0
+				and (ui.portrait.size * ui.box.scale).is_equal_approx(Vector2.ONE * frame.size.y)
+			),
 			tag + " portrait flush with text panel"
 		)
 		var border = ui.box.portrait_frame
@@ -171,12 +180,17 @@ func check_rows(pixel: bool, battle: bool):
 			ui.words.visible_characters = progress
 			ui.box.layout()
 			check(
-				ui.box.text_rect() == frame and ui.box.body.get_rect() == Metrics.content(ui.screen.scale.x),
+				(
+					ui.box.text_rect() == speaking
+					and ui.box.body.get_rect().is_equal_approx(
+						Metrics.content(ui.box.get_global_transform().get_scale().x)
+					)
+				),
 				"stable frame while typing"
 			)
 		ui.box.reveal()
 		var suffix := tag + "_guan" + str(1 + speaker_line.count("\n"))
-		check(ui.box.text_rect() == frame, "Guan Yu same fixed rect")
+		check(ui.box.text_rect() == speaking, "Guan Yu same fixed rect")
 		check(
 			(
 				ui.words.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT
@@ -200,7 +214,10 @@ func check_rows(pixel: bool, battle: bool):
 			"one": "晚安"
 		}[mode]
 		ui.box.present(msg, "关羽" if mode == "speaker" else "", f.army.face(2) if mode == "speaker" else null)
-		check(frame == ui.box.text_rect(), tag + " same bottom panel for " + mode)
+		check(
+			frame.size == ui.box.text_rect().size and frame.position.y == ui.box.text_rect().position.y,
+			tag + " same bottom panel for " + mode
+		)
 		ui.box.reveal()
 		await shot(tag + "_" + mode)
 		margins(ui.box.text_rect(), tag + "_" + mode)

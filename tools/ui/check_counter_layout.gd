@@ -1,28 +1,10 @@
 extends "res://tools/check_system.gd"
 ## 在各处柜台实际交谈和操作，便于横向核对真实画面。
 const ROOMS := {37: "S41-4", 38: "S41-4", 42: "S41-2", 41: "P41-20", 36: "S41-6", 39: "S41-10", 43: "S41-12"}
-const HIT = preload("res://game/ui/field_input.gd").Hit
 
 
 func check_words(plain: String, label: String):
 	check(ui.box.visible and ui.words.text == field.chinese.display(plain), label + " " + ui.words.text)
-
-
-func select_area(index: int, fallback: Key):
-	if not shots:
-		key(fallback)
-		return
-	for area in field.areas:
-		if area[1] == index:
-			var ev := InputEventScreenTouch.new()
-			ev.position = field.get_global_transform() * area[0].get_center()
-			ev.pressed = true
-			field.input_event(ev)
-			ev.pressed = false
-			field.input_event(ev)
-			return
-	check(false, "missing hit area " + str(index))
-	key(fallback)
 
 
 func hold_confirm(pressed: bool):
@@ -155,7 +137,7 @@ func save_checks():
 func storage_checks():
 	choose(0)
 	await snap("38_team")
-	select_area(HIT.ACCEPT, KEY_Z)
+	ui.touch_key(KEY_Z, false)
 	check(field.current.id == "deposit", "select depositor")
 	await snap("38_deposit")
 	key(KEY_X)
@@ -163,10 +145,10 @@ func storage_checks():
 	check(field.current.pos == 0 and ui.box.visible, "deposit back to greeting")
 	choose(1)
 	await snap("38_vault")
-	select_area(HIT.NEXT_PAGE, KEY_RIGHT)
+	ui.touch_key(KEY_RIGHT, false)
 	check(field.current.pos == 8, "vault second page")
 	await snap("38_last")
-	select_area(HIT.PREVIOUS_PAGE, KEY_LEFT)
+	ui.touch_key(KEY_LEFT, false)
 	choose(0)
 	await snap("38_receive")
 	choose(0)
@@ -196,10 +178,10 @@ func storage_checks():
 func office_checks():
 	choose(0)
 	await snap("42_officers")
-	select_area(HIT.NEXT_PAGE, KEY_RIGHT)
+	ui.touch_key(KEY_RIGHT, false)
 	check(field.current.id == "members" and field.current.pos == 8, "second officer page")
 	await snap("42_next")
-	select_area(HIT.ACCEPT, KEY_Z)
+	ui.touch_key(KEY_Z, false)
 	check(field.current.id == "officer" and field.current.pos == 8, "detail on second page")
 	key(KEY_X)
 	check(field.current.id == "members" and field.current.pos == 8, "keep officer on return")
@@ -219,7 +201,7 @@ func office_checks():
 		field.current.pos = index
 		field.queue_redraw()
 		await snap("42_join" if option == 1 else "42_leave")
-		select_area(HIT.ACCEPT, KEY_Z)
+		ui.touch_key(KEY_Z, false)
 		check(ui.mode == ui.Mode.TALK and ui.pages.size() == 2, "clerk confirms roster change")
 		check(
 			(
@@ -334,15 +316,13 @@ func enter(n: int):
 		check_words(app.people.text_for(n), "same dialogue %d" % n)
 	await snap(str(n) + "_counter")
 	if shots and field.at_counter():
-		check(field.areas.size() == field.current.rows.size(), "every choice is clickable")
-		for area in field.areas:
-			check(
-				(
-					area[0].position.x >= ui.box.choice_bounds().position.x
-					and area[0].end.y <= ui.box.choice_bounds().end.y
-				),
-				"option beside text"
-			)
+		var page: Dictionary = field.current
+		var tap := InputEventScreenTouch.new()
+		tap.position = ui.box.get_global_transform() * ui.box.choice_bounds().get_center()
+		for down in [true, false]:
+			tap.pressed = down
+			app._input(tap)
+		check(is_same(field.current, page), "counter option requires confirmation key")
 	match n:
 		37:
 			await save_checks()

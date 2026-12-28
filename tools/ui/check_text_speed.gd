@@ -11,11 +11,16 @@ func set_speed(instant: bool):
 	check(field.option(4)[1] == ("瞬间" if instant else "正常"), "settings text speed")
 
 
-func tap_dialogue():
+func confirm_dialogue():
+	var before: Dictionary = field.current
+	var letters: int = field.visible_letters()
 	var event := InputEventScreenTouch.new()
-	event.pressed = true
-	event.position = Vector2(640, 604)
-	app._input(event)
+	event.position = Vector2(root.size) * .5
+	for down in [true, false]:
+		event.pressed = down
+		app._input(event)
+	check(is_same(field.current, before) and field.visible_letters() == letters, "tap cannot advance text")
+	ui.touch_key(KEY_ENTER, false)
 
 
 func check_count(id: String, count: int, want: int):
@@ -144,16 +149,16 @@ func check_fight(instant: bool):
 		ui.advance(.35)
 		check(field.visible_letters() == 17 and b.message == TWO_LINES, "second line, full logical message")
 		await snap(tag + "-06-second-line")
-		tap_dialogue()
-		check(field.current.id == "battle_text" and field.visible_letters() == -1, "tap_point fills only")
+		confirm_dialogue()
+		check(field.current.id == "battle_text" and field.visible_letters() == -1, "A fills only")
 		app._input(echo)
 		check(
 			field.current.id == "battle_text" and b.message == TWO_LINES,
 			"holding confirm after completion does not turn the page"
 		)
 		await snap(tag + "-07-full")
-	tap_dialogue()
-	check(field.current.id == "battle", "tap_point advances completed page")
+	confirm_dialogue()
+	check(field.current.id == "battle", "A advances completed page")
 	field.pages.clear()
 	field.go("play", "", [], Callable())
 	b.queue.clear()

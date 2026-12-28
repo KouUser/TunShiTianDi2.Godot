@@ -4,6 +4,7 @@ const XuShu = preload("res://game/state/xu_shu.gd")
 const STEP = 8
 const BACK = 8
 const IMPACT = 14
+const RUSH_RECOIL_TICKS := 4
 var info: Dictionary
 var arrow: ImageTexture
 var origin := Vector2i(-1, -1)
@@ -18,6 +19,9 @@ var index := -1
 var active := false
 var _last_swing: Array = []
 var _last_tick := -1
+var _impact_remaining := 0.
+var _recoil_tick := 0
+var _recoil_pose := 0
 
 
 func prepare() -> void:
@@ -92,9 +96,25 @@ func _recoil_at(side: int, age: int) -> int:
 	return x
 
 
+# 总攻的演出帧会跳过整段受击。从每击首次显示命中起，按实际用时抖动 4/60 秒。
+# 低帧率只在绘出下一帧时换一次方向，避免 30 帧时始终取到同一侧。
+func _rush_recoil(side: int, remaining: float, first: bool) -> int:
+	if first:
+		_impact_remaining = remaining
+		_recoil_tick = 0
+		_recoil_pose = 0
+	var tick := floori((_impact_remaining - remaining) * 60. + .00001)
+	if tick >= RUSH_RECOIL_TICKS:
+		return 0
+	if tick > _recoil_tick:
+		_recoil_tick = tick
+		_recoil_pose += 1
+	return _recoil_at(side, _recoil_pose)
+
+
 # $A946–$A9BE 先显示挥击，再播命中图块，最后结算兵力。
 # 攻击动画和兵力写回之间仍用原来的兵数，第二击也有自己的位置和时钟。
-func recorded(b, now: int, rush: bool):
+func recorded(b, now: int, rush: bool, remaining: float):
 	var id: int = b.actor.id
 	for j in b.playback.swings.size():
 		var event: Array = b.playback.swings[j]
@@ -140,10 +160,13 @@ func recorded(b, now: int, rush: bool):
 		hit_frame(b.is_critical(hit.x), age, b.victim.side == 1)
 	elif rush and age >= IMPACT and previous < event[1]:
 		hit_frame(b.is_critical(hit.x), IMPACT / 2, b.victim.side == 1)
-	recoil = _recoil_at(b.actor.side, age - 17)
+	if rush and age >= 0:
+		recoil = _rush_recoil(b.actor.side, remaining, previous < event[1])
+	else:
+		recoil = _recoil_at(b.actor.side, age - 17)
 
 
-func sample(b, playing: bool, t: float, at_tick := -1, rush := false):
+func sample(b, playing: bool, t: float, at_tick := -1, rush := false, remaining := 0.):
 	hide()
 	origin = Vector2i(-1, -1)
 	index = -1
@@ -159,7 +182,7 @@ func sample(b, playing: bool, t: float, at_tick := -1, rush := false):
 		return
 	if not b.playback.swings.is_empty() and at_tick >= 0:
 		stride = b.playback.item_stride(at_tick)
-		recorded(b, at_tick, rush)
+		recorded(b, at_tick, rush, remaining)
 		return
 	var id: int = b.actor.id
 	var total := ticks(b)

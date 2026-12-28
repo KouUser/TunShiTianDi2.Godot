@@ -113,7 +113,7 @@ func _plan(tilted: bool, loading: bool) -> void:
 		_remaining.append(preload("res://game/paper/pieces.gdshader"))
 		_remaining.append(preload("res://game/paper/solids.gdshader"))
 	else:
-		_remaining.append(preload("land.gdshader"))
+		_remaining.append(MobileSurface.FLAT if MobileSurface.split_flat() else preload("land.gdshader"))
 		_remaining.append(preload("depth.gdshader"))
 	_remaining.append(preload("res://game/paper/finish.gdshader"))
 	_remaining.append_array(SHADOWS)

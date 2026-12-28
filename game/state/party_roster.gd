@@ -28,8 +28,8 @@ func join(id: int, inherit := 0):
 			army.stash(row[0], row[1])
 			bag.erase(row)
 	s.members[str(id)] = {"hp": army.maximum(id), "bag": bag}
-	# 槽 2、3 与武将分别保存。无论是否请朱灵、路昭出征，未穿戴的开局装备也随栏位交接。
-	army.split_gear(id, returning or source in ["201", "240"])
+	# 周仓由 $9829 发到背包的装备和槽 2、3 交接的行装都保留在本人身上。
+	army.split_gear(id, returning or source in ["12", "201", "240"])
 	if s.order.size() < Rules.limit(s) and not Rules.stationed(s, id):
 		# 徐庶辞行时空出一席，孔明入队时保持其他人的相对顺序。
 		if s.chapter == 3 and id == 8 and s.flags.has("xinye_slot"):

@@ -2,7 +2,7 @@ extends CanvasLayer
 ## 圆盘、十字键共用方向输入和 A/B。方向交给行军逐帧采样，按钮直接走二代的指令入口。
 signal key_pressed(code: Key, echo: bool)
 signal restore_requested
-signal menu_tapped(point: Vector2)
+signal setting_tapped(point: Vector2)
 
 const TouchStyle = preload("res://game/ui/field_options.gd").TouchStyle
 const Geometry = preload("res://game/ui/touch_layout.gd")
@@ -25,12 +25,11 @@ const IDLE_COLOR := Color(1, 1, 1, 0.62)
 const HELD_COLOR := Color(1.12, 0.94, 0.70, 0.97)
 const INSPECT_OPACITY := 0.34
 const MENU_OPACITY := 0.52
-const ARROW_CENTER := 125.
-const ARROW_CORE := 40.
 
 var swapped := false
 var layout := Layout.FIELD
-var menu_action_at: Callable
+var _setting_finger := NONE
+var _setting_start := Vector2.ZERO
 var _repeat := 0.0
 @onready var _pad: TouchOrnament = $DirectionPad
 @onready var _keys: Array[Control] = [
@@ -53,7 +52,7 @@ var _unit: float:
 var _pad_unit: float:
 	get:
 		return geometry.units[0]
-var _restore_touches: Array[int] = []
+var _contacts: Array[int] = []
 
 
 func _ready() -> void:
@@ -129,7 +128,6 @@ func edit_layout(field) -> void:
 	_clear()
 	_set_opacity(1.)
 	field.hide()
-	field.areas.clear()
 	visible = true
 	_pad.cross = field._last_touch_style == TouchStyle.CROSS
 	editor = LayoutEditor.new()
@@ -173,21 +171,12 @@ func _hit(point: Vector2, previous: int = NONE) -> int:
 	if inside:
 		if radius < DEAD_ZONE:
 			return NONE
-		# 保留四个箭头及按住滑动的触点。箭头之间的空白和外沿可直接点到名单。
-		if previous == NONE and _over_menu(point):
-			var edge := offset.abs()
-			var from_arrow := Vector2(maxf(edge.x, edge.y) - ARROW_CENTER, minf(edge.x, edge.y))
-			if from_arrow.length_squared() > ARROW_CORE * ARROW_CORE:
-				return NONE
 		if absf(offset.x) > absf(offset.y):
 			return 1 if offset.x > 0.0 else 3
 		return 2 if offset.y > 0.0 else 0
 	for button in [A, B]:
 		var distance := point.distance_to(_center(_keys[button])) / geometry.units[slot_for(button)]
 		if distance <= KEY_REACH:
-			# 保留按键中心和已经按住的手指。外圈与可点选的菜单行重叠时，交给菜单。
-			if previous == NONE and distance > KEY_RADIUS * .4 and _over_menu(point):
-				return NONE
 			return button
 	return NONE
 
@@ -198,45 +187,49 @@ func capture(event: InputEvent) -> bool:
 	if editor:
 		editor.handle(event)
 		return true
-	if layout == Layout.ATTRACT:
-		# 列传没有菜单选项，任意位置点一次只返回标题。旧按键区域也一样。
-		if event is InputEventScreenTouch:
-			if event.pressed and not event.canceled:
-				key_pressed.emit(KEY_X, false)
-			return true
-	if not visible:
-		if event is InputEventScreenTouch:
-			_restore_touches.erase(event.index)
-			if event.pressed and not event.canceled:
-				_restore_touches.append(event.index)
-				if _restore_touches.size() >= 2:
-					restore_requested.emit()
-					return true
-		return false
 	if event is InputEventScreenTouch:
-		if (
-			event.pressed
-			and not event.canceled
-			and _over_menu(event.position)
-			and _hit(event.position) == NONE
-		):
-			menu_tapped.emit(event.position)
+		_contacts.erase(event.index)
+		if event.pressed and not event.canceled:
+			_setting_finger = NONE
+			_contacts.append(event.index)
+			if not visible and _contacts.size() == 2:
+				restore_requested.emit()
+				return true
+		if visible and _button(event.index, event.position, event.pressed, event.canceled):
 			return true
-		return _button(event.index, event.position, event.pressed, event.canceled)
-	if event is InputEventScreenDrag and _fingers.has(event.index):
-		_drag(event.index, event.position)
+		if layout == Layout.MENU:
+			_setting_touch(event)
 		return true
+	if event is InputEventScreenDrag:
+		if _fingers.has(event.index):
+			_drag(event.index, event.position)
+		elif _setting_finger == event.index and not _near_start(event.position):
+			_setting_finger = NONE
+		return true
+	if (event is InputEventKey or event is InputEventJoypadButton) and event.pressed:
+		_setting_finger = NONE
 	return false
 
 
-func _over_menu(point: Vector2) -> bool:
-	return menu_action_at.is_valid() and menu_action_at.call(point)
+# 只认单指轻点。等抬手才处理，避免双指唤回时先改掉摇杆样式。
+func _setting_touch(event: InputEventScreenTouch) -> void:
+	if event.pressed and not event.canceled and _contacts.size() == 1 and _fingers.is_empty():
+		_setting_finger = event.index
+		_setting_start = event.position
+	elif _setting_finger == event.index:
+		_setting_finger = NONE
+		if not event.canceled and _near_start(event.position):
+			setting_tapped.emit(_setting_start)
+
+
+func _near_start(point: Vector2) -> bool:
+	return point.distance_to(_setting_start) <= 18. * get_window().size.y / 720.
 
 
 func _captures(point: Vector2, key: int) -> bool:
 	if key != NONE:
 		return true
-	return point.distance_to(_center(_pad)) < DEAD_ZONE * _pad_unit and not _over_menu(point)
+	return point.distance_to(_center(_pad)) < DEAD_ZONE * _pad_unit
 
 
 func _button(id: int, point: Vector2, pressed: bool, canceled: bool) -> bool:
@@ -253,10 +246,17 @@ func _button(id: int, point: Vector2, pressed: bool, canceled: bool) -> bool:
 
 
 func _drag(id: int, point: Vector2) -> void:
-	if _fingers.has(id):
-		var key := _hit(point, _fingers[id])
-		if key != _fingers[id]:
-			_change(id, key)
+	var previous := _fingers[id]
+	var key := _hit(point, previous)
+	# 方向区允许滑动转向。A/B 必须重新按下才可触发，滑出后只松键。
+	if previous >= A:
+		if key != previous:
+			_release(id, true)
+		return
+	if key >= A:
+		key = NONE
+	if key != previous:
+		_change(id, key)
 
 
 func _change(id: int, key: int) -> void:
@@ -355,7 +355,8 @@ func _process(delta: float) -> void:
 
 
 func _clear(keep_confirm := false) -> void:
-	_restore_touches.clear()
+	_setting_finger = NONE
+	_contacts.clear()
 	if keep_confirm:
 		# 进入或退出对话时手指可能还在 A 上。保留实际触点，不能重新发出确认。
 		for id in _fingers.keys():

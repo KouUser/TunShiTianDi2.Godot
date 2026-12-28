@@ -138,6 +138,38 @@ func check_slots(base: Dictionary):
 	check(party.gear(2).slice(4) == [83, 78], "auto re-equips two")
 
 
+func check_best_cursor():
+	app.open_map(app.by_code["02"])
+	app.place_test(18, 22)
+	field.open_commands()
+	choose(2)
+	choose(0)
+	# 先从“全部卸下”上下移动，确保最强装备不会记住上一次的右栏。
+	key(KEY_RIGHT)
+	key(KEY_DOWN)
+	key(KEY_UP)
+	key(KEY_LEFT)
+	check(field.current.id == "equip" and field.current.pos == 0, "choose best equipment")
+	key(KEY_Z)
+	check(field.current.pos == 2 and field.current.rows[2] == "武器", "best returns to weapon")
+	check(field.current.extra.id == 1 and party.worn(1, 0) != 0, "equipped current general")
+	var first: Array = party.gear(1).duplicate()
+	key(KEY_RIGHT)
+	check(field.current.extra.id == 2 and field.current.pos == 2, "switch right on weapon")
+	key(KEY_UP)
+	ui.touch_key(KEY_ENTER, false)
+	check(field.current.pos == 2 and party.worn(2, 0) != 0, "virtual confirm returns to weapon")
+	check(party.gear(1) == first, "equipping the second general leaves the first unchanged")
+	ui.touch_key(KEY_LEFT, false)
+	check(field.current.extra.id == 1 and field.current.pos == 2, "switch left on weapon")
+	key(KEY_UP)
+	check(field.current.pos == 0, "up returns to best action")
+	key(KEY_RIGHT)
+	key(KEY_Z)
+	check(field.current.pos == 1 and not party.worn(1, 0), "remove all stays on its own action")
+	field.close()
+
+
 func run():
 	shots = "--shots" in OS.get_cmdline_user_args()
 	out_folder = "res://build/gear/"
@@ -148,6 +180,9 @@ func run():
 	AudioServer.set_bus_mute(0, true)
 	load_game()
 	ui.change(ui.Mode.FIELD)
+	party.reset()
+	field.update_walk()
+	check_best_cursor()
 	party.reset()
 	field.update_walk()
 	field.encounters = false

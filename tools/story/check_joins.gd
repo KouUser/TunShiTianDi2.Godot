@@ -130,8 +130,16 @@ func scan_joins() -> Dictionary:
 
 
 func run():
-	var trace := FileAccess.open("res://build/joins_progress.txt", FileAccess.WRITE)
-	tracer = trace
+	var test_dir := "user://joins_test_" + str(OS.get_process_id())
+	if DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(test_dir)) != OK:
+		push_error("无法创建招募测试目录")
+		quit(1)
+		return
+	tracer = FileAccess.open(test_dir.path_join("joins_progress.txt"), FileAccess.WRITE)
+	if not tracer:
+		push_error("无法写入招募测试记录")
+		quit(1)
+		return
 	mark("A start")
 	AudioServer.set_bus_mute(0, true)
 	# —— ①静态登记 ——
@@ -167,6 +175,7 @@ func run():
 	ui = app.front
 	c = ui.campaign
 	f = ui.field
+	f.records.folder = test_dir
 	f.fast_text = true
 	f.encounters = false
 	for joined_id in [2, 15, 75, 82]:

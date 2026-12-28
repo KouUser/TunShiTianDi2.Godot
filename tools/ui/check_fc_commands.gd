@@ -51,8 +51,21 @@ func menus():
 		b.plans[1].k == 22 and b.available_tp() == party.available() - party.spell(22).cost,
 		"reserve formation cost"
 	)
+	var remaining: int = b.available_tp()
+	choose(2)
+	choose(4)
+	choose(1)
+	check(
+		field.current.id == "spell" and b.plans.size() == 2 and b.available_tp() == remaining,
+		"next officer cannot reserve the same formation"
+	)
+	key(KEY_X)
 	key(KEY_X)
 	check(b.plans.size() == 1 and b.available_tp() == party.available(), "undo last command")
+	choose(2)
+	choose(4)
+	choose(1)
+	check(b.plans.size() == 2 and b.available_tp() == remaining, "undo allows planning again")
 	prepare()
 	party.state.level = 1
 	choose(2)
@@ -97,6 +110,32 @@ func menus():
 	prepare()
 	b.queue = [{"unit": b.sides[0][0], "cmd": b.choice("guard")}]
 	check(b.step() and b.cue == 0x24 and b.actor.guard, "guard sound and activation")
+
+
+func repeated_formations():
+	for k in range(21, 31):
+		prepare()
+		b.set_form(0, k - 21, 3)
+		var before: Dictionary = b.buffs[0].duplicate()
+		choose(2)
+		choose(4)
+		if k >= 26:
+			choose(5)
+		var slot: int = field.current.extra.spells.find(k)
+		check(slot >= 0, "formation stays in its original slot " + str(k))
+		if slot < 0:
+			continue
+		choose(slot)
+		check(
+			field.current.id == "spell" and b.plans.is_empty() and b.available_tp() == party.available(),
+			"active formation cannot be ordered " + str(k)
+		)
+		# 即使重复指令已进入行动队列，也不能再次付费、改阵眼或刷新有效期。
+		b.magic(b.sides[0][0], b.sides[0][1], k, false, true)
+		check(
+			not b.spell_success and b.buffs[0] == before and party.state.spent == 0,
+			"repeated formation has no effect " + str(k)
+		)
 
 
 func rush_fixture():
@@ -222,6 +261,7 @@ func run():
 	b = field.fight
 	field.begin_combat(7)
 	await menus()
+	repeated_formations()
 	rush_timing()
 	await cancellation()
 	print("FC COMMANDS ", checks, " checks, ", failed, " failures")

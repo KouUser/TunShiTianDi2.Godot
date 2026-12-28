@@ -37,23 +37,14 @@ func enter():
 	pick("道具")
 
 
-# 两种商店共用同一组选项区域。用实际渲染注册的点击框检查竖排和列表边界。
+# 两种商店共用同一组选项区域。检查竖排和列表边界。
 func check_shop_column():
 	if not shots:
 		return
 	var confirming: bool = field.current.id == "confirm"
-	var column := []
-	var others := []
-	for area in field.areas:
-		if area[1] >= 0 if confirming else area[1] == field.MenuInput.Hit.MARKET_TAB:
-			column.append(area[0])
-		else:
-			others.append(area[0])
-	check(column.size() == 2, "two options for " + field.current.id)
-	if column.size() != 2:
-		return
-	var first: Rect2 = column[0]
-	var second: Rect2 = column[1]
+	var rows: Rect2 = field.Painter.SHOP_CHOICE_ROWS
+	var first: Rect2 = field.paint.row(rows, 0, 2)
+	var second: Rect2 = field.paint.row(rows, 1, 2)
 	check(
 		(
 			first.end.y <= second.position.y
@@ -77,18 +68,14 @@ func check_shop_column():
 		),
 		"shop menu lower right"
 	)
-	check(choices.encloses(first.merge(second)), "shop touch positions follow footer")
+	check(choices.encloses(first.merge(second)), "shop choices follow footer")
 	check(field.pages[0].rows == ["买入", "卖出"], "full buy and sell labels")
 	if confirming:
 		var expected := ["取消", "卖出"]
 		if field.pages[0].pos == 0:
 			expected = ["再买一件", "返回"] if field.current.extra.get("bought", 0) > 0 else ["是", "否"]
 		check(field.current.rows == expected and field.current.pos == 0, "default choice in shop column")
-	for r in others:
-		check(
-			not first.intersects(r) and not second.intersects(r), "merchant choices clear of stock and team"
-		)
-		check(r.end.y <= dialogue.position.y, "shop items and pager above dialogue")
+	check(field.Painter.SHOP_LIST_BOTTOM < dialogue.position.y, "shop list above dialogue")
 
 
 # 测试冻结了主循环，截图前让店主说完当前问句。
@@ -115,10 +102,7 @@ func market_check():
 	key(KEY_DOWN)
 	key(KEY_LEFT)
 	check(field.current.id == "offers" and field.current.pos == 1, "retain buy selection")
-	if shots:
-		await tap_area(-10, 1)
-	else:
-		key(KEY_RIGHT)
+	ui.touch_key(KEY_RIGHT, false)
 	check(field.current.id == "packs" and field.current.pos == 1, "retain sell selection")
 	tab("重要物品")
 	var gold: int = field.s.gold
@@ -134,10 +118,7 @@ func market_check():
 	check(field.current.id == "confirm" and field.current.pos == 0, "worn sale requires explicit consent")
 	await shop_snap("sale_confirm")
 	check_shop_column()
-	if shots:
-		await tap_area(0)
-	else:
-		key(KEY_Z)
+	ui.touch_key(KEY_ENTER, false)
 	check(party.worn(1, 0) == 8 and field.s.gold == gold, "cancel protects equipped weapon")
 	pick("短剑")
 	pick("卖出")
@@ -355,20 +336,22 @@ func delivery_check():
 		var k: int = field.current.extra.goods[0]
 		var receiver: int = field.s.order.back()
 		party.bag(receiver).clear()
-		await tap_area(0)
-		await tap_area(field.s.order.size() - 1)
-		check(field.current.id == "confirm" and field.current.pos == 0, "tap_point receiver")
+		ui.touch_key(KEY_ENTER, false)
+		ui.touch_key(KEY_UP, false)
+		ui.touch_key(KEY_ENTER, false)
+		check(field.current.id == "confirm" and field.current.pos == 0, "pad receiver")
 		await shop_snap("shop_pixel")
-		await tap_area(1)
+		ui.touch_key(KEY_DOWN, false)
+		ui.touch_key(KEY_ENTER, false)
 		check(
 			(
 				field.current.id == "offers"
 				and field.s.gold == gold - party.item(k).price
 				and party.bag(receiver).has([k, 1, false])
 			),
-			"tap_point no buys once"
+			"pad no buys once"
 		)
-		check(field.s.armory == stock, "tap_point purchase preserves stock")
+		check(field.s.armory == stock, "pad purchase preserves stock")
 		field.close()
 		field.pixel = false
 
@@ -823,14 +806,11 @@ func transfer_count_check():
 	key(KEY_LEFT)
 	key(KEY_LEFT)
 	await snap("pass_count")
-	if shots:
-		await tap_area(field.MenuInput.Hit.PREVIOUS)
-		check(field.current.pos == 1, "tap_point less")
-		await tap_area(field.MenuInput.Hit.NEXT)
-		check(field.current.pos == 2, "tap_point more")
-		await tap_area(field.MenuInput.Hit.ACCEPT)
-	else:
-		key(KEY_Z)
+	ui.touch_key(KEY_LEFT, false)
+	check(field.current.pos == 1, "decrease quantity")
+	ui.touch_key(KEY_RIGHT, false)
+	check(field.current.pos == 2, "increase quantity")
+	ui.touch_key(KEY_ENTER, false)
 	check(
 		party.bag(1) == [[84, 6, false]] and party.bag(2)[0][1] == 9 and party.bag(2)[1][1] == 7,
 		"three split between partial stacks"
@@ -838,10 +818,7 @@ func transfer_count_check():
 	check(field.current.id == "bag" and field.info.contains("×3"), "partial transfer returns to item")
 	pick("赤心丹")
 	pick("放入辎重")
-	if shots:
-		await tap_area(field.MenuInput.Hit.BACK)
-	else:
-		key(KEY_X)
+	ui.touch_key(KEY_X, false)
 	check(field.current.id == "item" and stock_count(84) == 0, "cancel stock deposit")
 	key(KEY_Z)
 	key(KEY_Z)
@@ -1042,20 +1019,6 @@ func pick_key(k: int):
 		field.current.id == "bag" and field.current.pos == i and field.s.key_items.size() == 22,
 		"read only " + str(k)
 	)
-
-
-func tap_area(code: int, n := -1):
-	await RenderingServer.frame_post_draw
-	for area in field.areas:
-		if area[1] != code or (n >= 0 and area[2] != n):
-			continue
-		var finger := InputEventScreenTouch.new()
-		finger.pressed = true
-
-		finger.position = field.get_global_transform() * area[0].get_center()
-		field.input_event(finger)
-		return
-	check(false, "tappable area " + str([code, n]))
 
 
 func guest_shop_check():
@@ -1327,8 +1290,8 @@ func run():
 		field.current.id == "bag" and field.current.rows == ["信", "胡班家书", "地图", "硝石"],
 		"no manual use, transfer, discard or stock on key"
 	)
-	if shots:
-		await tap_area(-8, 1)
+	ui.touch_key(KEY_DOWN, false)
+	ui.touch_key(KEY_ENTER, false)
 	check(
 		(
 			field.current.id == "bag"
@@ -1336,7 +1299,7 @@ func run():
 			and roster.carries(0x64)
 			and party.used_slots(1) == 5
 		),
-		"read-only by finger and keyboard"
+		"read-only by pad and keyboard"
 	)
 	check(
 		party.state.armory == stock and field.s.key_items == [0x64, 0x70, 0x6e, 0x72],
@@ -1391,31 +1354,31 @@ func run():
 	field.pixel = true
 	await snap("pixel")
 	if shots:
-		await tap_area(-7, field.s.order.size() + 1)
-		check(field.current.id == "bag" and field.current.title == "辎重", "finger switch group")
+		tab("辎重")
+		check(field.current.id == "bag" and field.current.title == "辎重", "pad switch group")
 		check(
 			field.current.pos == mini(supply_pos, field.current.rows.size() - 1),
 			"return to previous stock row after transfer"
 		)
-		# 重新进入道具页后重置位置，再核对第二页的实际点击条目。
+		# 重新进入道具页后重置位置，再核对第二页所选条目。
 		field.close()
 		enter()
-		await tap_area(-7, field.s.order.size() + 1)
+		tab("辎重")
 		check(field.current.id == "bag" and field.current.pos == 0, "new directory starts on the first page")
-		await tap_area(-9, 1)
-		check(field.current.pos == 10, "finger turn page")
-		await tap_area(-8, 10)
+		ui.touch_key(KEY_RIGHT, false)
+		check(field.current.pos == 10, "pad turn page")
+		ui.touch_key(KEY_ENTER, false)
 		check(
 			(
 				field.current.id == "item"
 				and field.current.extra.k == field.s.armory[field.pages[2].extra.items[10].index][0]
 			),
-			"finger item"
+			"pad item"
 		)
 		key(KEY_X)
 		key(KEY_X)
-		await tap_area(-7, 0)
-		check(field.current.title == "刘备", "finger enter personal")
+		tab("刘备")
+		check(field.current.title == "刘备", "pad enter personal")
 	field.close()
 	party.member(1).bag.assign(
 		[[84, 9, false], [84, 9, false], [84, 9, false], [84, 9, false], [84, 9, false], [84, 9, false]]

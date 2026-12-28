@@ -54,10 +54,9 @@ func check_crt_menu():
 	key(KEY_RIGHT)
 	check_crt(CrtLayer.Mode.OFF, "关闭")
 	if shots:
-		var minus = field.areas.filter(func(area): return area[1] == -6 and area[2] == pos)[0]
-		tap_point(minus[0].get_center())
-	else:
-		key(KEY_LEFT)
+		tap_point(Vector2(666, 234))
+		check_crt(CrtLayer.Mode.OFF, "关闭")
+	key(KEY_LEFT)
 	check_crt(CrtLayer.Mode.TV, "曲面彩电")
 	var title: String = app.get_window().title
 	for code in [KEY_F6, KEY_EQUAL, KEY_MINUS]:
@@ -91,9 +90,9 @@ func check_map_captions():
 func tap_point(at: Vector2):
 	var finger := InputEventScreenTouch.new()
 	finger.position = field.get_global_transform() * at
-	finger.pressed = true
-
-	app._input(finger)
+	for down in [true, false]:
+		finger.pressed = down
+		app._input(finger)
 
 
 func home_settings():
@@ -136,13 +135,12 @@ func run():
 	check(app.bgm.music_level == 95 and app.bgm.effects_level == 100, "music alone")
 	await snap("common")
 	if shots:
-		check(field.areas.size() == 16, "eight common rows with eight decrease arrows")
-		var decrease = field.areas.filter(func(area): return area[1] == -6 and area[2] == field.current.rows.find(3))[0]
-		tap_point(decrease[0].get_center())
-	else:
-		field.current.pos = field.current.rows.find(3)
-		key(KEY_LEFT)
-	check(app.bgm.effects_level == 95, "sfx via finger")
+		check(field.touch_options.is_empty(), "common settings have no direct touch")
+		tap_point(Vector2(666, 367))
+		check(app.bgm.effects_level == 100, "tap cannot change volume")
+	field.current.pos = field.current.rows.find(3)
+	ui.touch_key(KEY_LEFT, false)
+	check(app.bgm.effects_level == 95, "sfx via virtual left")
 	for id in [0, 1, 4, 5, 6]:
 		choose(field.current.rows.find(id))
 	key(KEY_X)
@@ -163,7 +161,7 @@ func run():
 		key(KEY_F1)
 	var style_pos: int = field.current.rows.find(17)
 	if shots:
-		var left = field.areas.filter(func(area): return area[1] == -6 and area[2] == style_pos)[0]
+		var left = field.touch_options.filter(func(a): return a[1] == style_pos and a[2] < 0)[0]
 		tap_point(left[0].get_center())
 	else:
 		field.current.pos = style_pos
@@ -285,7 +283,7 @@ func run():
 	check(field.current.rows == ["常用设置", "画面设置", "游戏辅助", "按键映射", "返回标题界面"], "field settings groups")
 	await snap("field_groups")
 	if shots:
-		check(field.areas.size() == 5, "only five tappable groups")
+		check(field.touch_options.is_empty(), "no direct group selection")
 	choose(0)
 	check(field.current.rows == COMMON_ROWS, "field common settings match title")
 	await snap("field_common")
@@ -303,26 +301,17 @@ func run():
 	check(field.option(17)[1] == "十字键" and ui.touch._pad.cross, "field inherits title style")
 	await snap("field_options")
 	if shots:
-		# 八个双向设置和一个只打开编辑器的布局入口。
-		check(field.areas.size() == 17, "nine display rows and eight decrease controls")
-		for i in field.current.rows.size():
-			var taps: Array = field.areas.filter(func(a): return a[1] == i)
-			var arrows: Array = field.areas.filter(
-				func(a): return a[1] == field.MenuInput.Hit.DECREASE and a[2] == i
-			)
-			var layout: bool = field.current.rows[i] == field.Options.Option.TOUCH_LAYOUT
-			check(taps.size() == 1 and arrows.size() == int(not layout), "one complete hit row " + str(i))
-			if taps.size() == 1 and arrows.size() == 1:
-				check(
-					(
-						taps[0][0].encloses(arrows[0][0])
-						and field.areas.find(arrows[0]) < field.areas.find(taps[0])
-					),
-					"left arrow takes priority " + str(i)
-				)
-	if shots:
-		var style_row = field.areas.filter(func(area): return area[1] == style_pos)[0][0]
-		tap_point(Vector2(style_row.end.x - 138, style_row.get_center().y))
+		check(field.touch_options.size() == 5, "three virtual control rows and two left arrows")
+		for area in field.touch_options:
+			check(field.current.rows[area[1]] in [17, 18, 21], "only virtual control options")
+		var swap: bool = field.swap_touch_ab
+		var swap_row: Rect2 = field.touch_options.filter(func(a): return a[1] == style_pos + 1 and a[2] > 0)[0][0]
+		tap_point(swap_row.get_center())
+		check(field.swap_touch_ab != swap, "swap by touch")
+		tap_point(swap_row.get_center())
+		check(field.swap_touch_ab == swap, "swap back")
+		var style_row: Rect2 = field.touch_options.filter(func(a): return a[1] == style_pos and a[2] > 0)[0][0]
+		tap_point(style_row.get_center() + Vector2.RIGHT * 128.)
 	else:
 		choose(style_pos)
 	check(field.option(17)[1] == "隐藏" and not ui.touch.visible, "hide from field")

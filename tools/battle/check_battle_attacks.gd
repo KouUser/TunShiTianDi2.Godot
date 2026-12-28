@@ -284,7 +284,8 @@ func fallen_test(army, stage, b, fx):
 		card.visible and card.material.get_shader_parameter("swing").x == -1, "still standing until impact"
 	)
 	var rush_x: float = card.position.x
-	expect(rush_x == 112 * 5 - 84, "lethal hit stays on front line")
+	var advance := roundi(16. * clampf(720. * root.size.x / root.size.y, 768., 1280.) / 256.)
+	expect(rush_x == 640 - advance - 84, "lethal hit stays on front line")
 	check_shadow(stage, 2)
 	capture_pose("standing")
 	ui.timer = .01

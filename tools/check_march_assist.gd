@@ -168,14 +168,13 @@ func run():
 	)
 	await snap("on")
 	if shots:
-		var taps: Array = field.areas.filter(func(a): return a[1] == field.current.pos)
-		check(taps.size() == 1, "single touch hit area")
-		if taps.size() == 1:
-			var tap: Vector2 = field.get_global_transform() * taps[0][0].get_center()
-			for state in [false, true]:
-				touch_point(tap, true)
-				touch_point(tap, false)
-				check(field.fast_march == state, "touch row changes once")
+		var at: Vector2 = field.get_global_transform() * Vector2(640, 558)
+		touch_point(at, true)
+		touch_point(at, false)
+		check(field.fast_march, "direct touch cannot change march speed")
+		for state in [false, true]:
+			ui.touch_key(KEY_ENTER, false)
+			check(field.fast_march == state, "virtual A changes speed once")
 	field.chinese.select(field.chinese.TRADITIONAL)
 	check(field.chinese.display(field.option(OPTION)[0]) == "行軍加速", "traditional label")
 	field.queue_redraw()

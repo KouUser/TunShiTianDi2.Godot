@@ -1,6 +1,5 @@
 extends Control
-## 启动页和游戏内的标题共用布局、命中范围、键盘和触屏操作。
-const MenuKeys = preload("res://game/ui/field_input.gd")
+## 启动页和游戏内标题共用同一套菜单与按键。
 const ACCEPT := [KEY_ENTER, KEY_KP_ENTER, KEY_Z, KEY_J]
 const BACK := [KEY_ESCAPE, KEY_X, KEY_K]
 const HOME_TRACK := 0x00  # 武将介绍。启动页、主菜单和待机列传共用同一曲。
@@ -28,13 +27,6 @@ func row_rect(i: int) -> Rect2:
 
 
 func menu_action(event: InputEvent) -> Action:
-	if MenuKeys.tap(event):
-		var point: Vector2 = get_global_transform().affine_inverse() * event.position
-		for i in rows.size():
-			if row_rect(i).has_point(point):
-				cursor = i
-				return Action.SELECT
-		return Action.NONE
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return Action.NONE
 	var key: Key = event.keycode

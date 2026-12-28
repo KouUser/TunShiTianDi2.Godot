@@ -48,7 +48,7 @@ func test():
 				b.terrain == 5 and stage.kind == stage.MOUNTAIN_PASS, "Xingyang pass retains FC fire terrain"
 			)
 			await update()
-			expect(ui.current.id == "inn_battle" and ui.areas.is_empty(), "no commands during inn transition")
+			expect(ui.current.id == "inn_battle" and ui.fight.plans.is_empty(), "no commands during inn transition")
 			expect(
 				stage.burning.visible and stage.fire_phase == 0, "pass already burning during inn transition"
 			)

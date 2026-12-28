@@ -101,6 +101,7 @@ func use_perspective() -> bool:
 
 
 const MobileSurface = preload("res://game/rendering/mobile_surface.gd")
+var split_flat := MobileSurface.split_flat()
 var mobile_world: MobileSurface
 const PaperStage = preload("res://game/paper/stage.gd")
 var paper: PaperStage
@@ -248,7 +249,7 @@ func _setup_rendering() -> void:
 		add_child(mobile_world)
 		landscape.reparent(mobile_world.buffer, false)
 		get_viewport().size_changed.connect(_world_resized)
-	mat.shader = MobileSurface.FLAT if mobile_world else preload("res://game/rendering/land.gdshader")
+	mat.shader = MobileSurface.FLAT if split_flat else preload("res://game/rendering/land.gdshader")
 	add_world(map_shadows)
 	mat.set_shader_parameter("shadow_map", map_shadows.get_texture())
 	landscape.material = mat
@@ -624,7 +625,7 @@ func _load_map_layers(entry: Dictionary, art: Dictionary) -> void:
 	# 通行格和显示格可共用图像。先还原通行格上的事件和宝箱，再取显示层。
 	grid = map_library.images.image(entry.grid).duplicate()
 	story_pages.apply_to(grid, entry.key, story_mask)
-	if mobile_world:
+	if split_flat:
 		var shader := MobileSurface.OUTDOOR
 		if on_mountain():
 			shader = MobileSurface.RIDGE
@@ -705,7 +706,7 @@ func _bind_tile_textures(entry: Dictionary, art: Dictionary, tiles: MapLibrary.A
 			mountain_clouds = ImageTexture.create_from_image(
 				map_library.images.image("rims/65.png").get_region(Rect2i(0, 0, 16, 15))
 			)
-		if mobile_world:
+		if split_flat:
 			# 65、66、68 的邻屏已含相同的云页。其余山道只取云页，不打开邻屏延展。
 			if not pass_rim:
 				mat.set_shader_parameter("map_rim", mountain_clouds)
@@ -954,7 +955,10 @@ const Controls = preload("res://game/ui/field_input.gd")
 
 
 func _input(event: InputEvent) -> void:
-	# 同样约束地图目录和音频面板的内置控件。
+	# 虚拟键先接收原生触点，未命中的触点也不能传给菜单或系统控件。
+	if not panel.visible and front.mode != front.Mode.ENDING and front.touch.capture(event):
+		get_viewport().set_input_as_handled()
+		return
 	if not Controls.supported(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -966,15 +970,19 @@ func _input(event: InputEvent) -> void:
 			_toggle_directory()
 			return
 	if not panel.visible:
-		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F1:
+		if (
+			event is InputEventKey and event.pressed and not event.echo
+			and event.keycode == KEY_F1 and front.field.listening < 0
+		):
 			front.toggle_touch()
 			get_viewport().set_input_as_handled()
 			return
-		if front.touch.capture(event):
+		if front.handle(event):
+			return
+		# 方向由行军逐帧读取，已映射的按键不能再触发原始快捷键。
+		if event is InputEventKey and event.keycode in front.field.mapping:
 			get_viewport().set_input_as_handled()
 			return
-	if not panel.visible and front.handle(event):
-		return
 	if front.wu.active and not (event is InputEventKey and event.keycode == KEY_F9):
 		return
 	if event is InputEventKey and event.pressed and !event.echo:
@@ -1121,9 +1129,10 @@ func _process(dt):
 	people.advance(self, dt)
 	if fly:
 		var v := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+		var keys := front.field.mapping
 		v += Vector2(
-			int(Input.is_key_pressed(KEY_D)) - int(Input.is_key_pressed(KEY_A)),
-			int(Input.is_key_pressed(KEY_S)) - int(Input.is_key_pressed(KEY_W))
+			int(Input.is_key_pressed(keys[3])) - int(Input.is_key_pressed(keys[2])),
+			int(Input.is_key_pressed(keys[1])) - int(Input.is_key_pressed(keys[0]))
 		)
 		pos = (pos + v.normalized() * dt * 210).clamp(
 			Vector2.ZERO, Vector2(grid.get_size() * 16) - Vector2.ONE
@@ -1391,6 +1400,9 @@ func start_step(d: Vector2):
 		link = []
 	if link.is_empty() and flag == 8:
 		link = doors.get(key - Vector2i.RIGHT, [])
+	# 大地图的普通陆地不能触发双向传送。旧门表在柴桑渡南侧的路和草地上仍有两个营地入口。
+	if not link.is_empty() and index < 2 and int(link[5]) == 1 and flag >= 0 and flag < 8:
+		link = []
 	# 日版 $BD49–$BD68 只跳过廖化森林入口的传送。交酒并答应救人前，这格仍能经过。
 	if key == Vector2i(169, 1179) and front.campaign.step >= 0:
 		if front.campaign.chapter < 6 or not front.field.s.flags.get("wine_given", false):

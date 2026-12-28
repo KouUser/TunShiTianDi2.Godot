@@ -109,12 +109,10 @@ func fade_alpha() -> float:
 
 
 func input_event(event: InputEvent):
-	var tap := MenuKeys.tap(event)
-	var keyboard: bool = event is InputEventKey and event.pressed and not event.echo
-	if not tap and not keyboard:
+	if not event is InputEventKey or not event.pressed or event.echo:
 		return
-	var key: int = event.keycode if keyboard else 0
-	var confirm: bool = key in ui.ACCEPT or key == KEY_SPACE or tap
+	var key: Key = event.keycode
+	var confirm: bool = key in ui.ACCEPT or key == KEY_SPACE
 	if ui.mode == ui.Mode.PROLOGUE:
 		if confirm:
 			opening.confirm()

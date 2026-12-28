@@ -255,11 +255,9 @@ func load_area(host: Node2D, entry: Dictionary, art: Dictionary, visual: Image):
 		"fire_centers",
 		"fire_count"
 	]:
-		if host.mobile_world and id == "slope_map":
+		if host.split_flat and id == "slope_map":
 			continue
-		var source: String = (
-			"slope_map" if host.mobile_world and id == "reflection" and city.kind == 0 else id
-		)
+		var source: String = "slope_map" if host.split_flat and id == "reflection" and city.kind == 0 else id
 		host.mat.set_shader_parameter(id, mat.get_shader_parameter(source))
 	wildfire.build(self, art)
 	finish.material.set_shader_parameter("burning", wildfire.count > 0)

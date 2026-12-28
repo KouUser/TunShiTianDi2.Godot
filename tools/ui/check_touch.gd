@@ -89,6 +89,12 @@ func check_drop_controls():
 	check(field.current.id == "battle", "return from inspecting enemies")
 
 
+func drag_to(at: Vector2):
+	var event := InputEventScreenDrag.new()
+	event.position = at
+	app._input(event)
+
+
 func check_shop_taps():
 	if DisplayServer.get_name() == "headless":
 		return
@@ -100,81 +106,58 @@ func check_shop_taps():
 		field.touch_style = preset[0]
 		field.swap_touch_ab = preset[1]
 		ui.refresh_touch()
-		var before := geometry()
 		party.state = snapshot.duplicate(true)
 		field.s.gold = 16000
 		field.service({"lines": [0x49]})
 		await RenderingServer.frame_post_draw
-		check_full_size(before, "shop")
-		var tabs := [Vector2.ZERO, Vector2.ZERO]
-		for area in field.areas:
-			if area[1] == field.MenuInput.Hit.MARKET_TAB:
-				tabs[area[2]] = field.get_global_transform() * area[0].get_center()
-		check(not Vector2.ZERO in tabs, "market buttons drawn")
-		if Vector2.ZERO in tabs:
-			field.close()
-			break
-		for i in [1, 0]:
-			check(pad._hit(tabs[i]) == pad.NONE, "shop label clear of virtual button " + str(i))
-			await screen_tap(tabs[i])
-			await RenderingServer.frame_post_draw
-			check(field.current.get("id") == ("packs" if i else "offers"), "tap shop label " + str(i))
-		if field.current.get("id") == "offers":
-			var gold: int = field.s.gold
-			var k: int = field.current.extra.goods[0]
-			var price: int = party.item(k).price
-			var id: int = field.s.order[0]
-			var stock: Array = field.s.armory.duplicate(true)
-			var previous: int = party.worn(id, party.slot(k))
-			var count: int = party.bag(id).size()
-			tap(4)
-			check(field.current.id == "members", "shop A still selects product")
-			choose(0)
-			await RenderingServer.frame_post_draw
-			check(
-				field.current.id == "confirm" and field.current.rows == ["是", "否"] and field.current.pos == 0,
-				"confirm defaults to buy"
-			)
-			check(pad._hit(tabs[1]) == pad.NONE, "second choice clear of touch controls")
-			tap(5)
-			check(
-				field.current.get("id") == "members" and field.s.gold == gold,
-				"touch cancel returns exactly one level"
-			)
-			tap(5)
-			check(field.current.get("id") == "offers", "shop B still goes back")
-			tap(4)
-			tap(4)
-			await RenderingServer.frame_post_draw
-			await screen_tap(tabs[1])
-			check(field.current.id == "offers" and field.s.gold == gold - price, "tap no buys once")
-			check(
-				(
-					party.worn(id, party.slot(k)) == previous
-					and party.bag(id).size() == count + 1
-					and party.bag(id).back()[0] == k
-				),
-				"tap no carries purchased gear"
-			)
-			tap(4)
-			tap(4)
-			await RenderingServer.frame_post_draw
-			check(
-				field.current.id == "confirm" and field.current.pos == 0,
-				"reopen after no still defaults to yes"
-			)
-			field.advance(2.)
-			await snap("shop_confirm_" + str(field.touch_style))
-			await screen_tap(tabs[0])
-			check(
-				(
-					field.current.id == "offers"
-					and field.s.gold == gold - 2 * price
-					and party.worn(id, party.slot(k)) == k
-				),
-				"tap yes equips once"
-			)
-			check(field.s.armory == stock, "touch transactions leave stock alone")
+		check_full_size(geometry(), "shop")
+		var gold: int = field.s.gold
+		var k: int = field.current.extra.goods[0]
+		var price: int = party.item(k).price
+		var id: int = field.s.order[0]
+		var stock: Array = field.s.armory.duplicate(true)
+		var previous: int = party.worn(id, party.slot(k))
+		var count: int = party.bag(id).size()
+		# 同一根手指滑出再滑回 A，不能从选商品一路确认到扣钱。
+		finger(pad.A, true)
+		for i in 2:
+			drag_to(Vector2(root.size) * .5)
+			drag_to(point(pad.A))
+		drag_to(point(pad.B))
+		finger(pad.A, false)
+		check(field.current.id == "members" and field.s.gold == gold, "one action per finger")
+		tap(pad.A)
+		await RenderingServer.frame_post_draw
+		check(field.current.id == "confirm" and field.current.pos == 0, "default yes")
+		# 16:9 和 2:1 下 B 的下沿压住「是」，只能后退一级。
+		var rim: Vector2 = point(pad.B) + Vector2.DOWN * pad.KEY_RADIUS * pad._keys[pad.B].scale.y * .76
+		await screen_tap(rim)
+		check(field.current.id == "members" and field.s.gold == gold, "B rim cancels without paying")
+		tap(pad.A)
+		await RenderingServer.frame_post_draw
+		field.advance(2.)
+		await snap("shop_confirm_" + str(field.touch_style))
+		key(KEY_F1)
+		var rows: Rect2 = field.Painter.SHOP_CHOICE_ROWS
+		for ratio in [.25, .75]:
+			var at := Vector2(rows.get_center().x, rows.position.y + rows.size.y * ratio)
+			await screen_tap(field.get_global_transform() * at)
+			check(field.current.id == "confirm" and field.current.pos == 0 and field.s.gold == gold, "no direct purchase")
+		key(KEY_F1)
+		finger(2, true)
+		drag_to(point(pad.A))
+		finger(2, false)
+		await wait_release()
+		check(field.current.id == "confirm" and field.current.pos == 1, "direction drag never confirms")
+		tap(pad.A)
+		check(field.current.id == "offers" and field.s.gold == gold - price, "no buys once")
+		check(party.worn(id, party.slot(k)) == previous and party.bag(id).size() == count + 1, "bag only")
+		tap(pad.A)
+		tap(pad.A)
+		check(field.current.id == "confirm" and field.current.pos == 0, "default yes again")
+		tap(pad.A)
+		check(field.current.id == "offers" and field.s.gold == gold - 2 * price, "yes buys once")
+		check(party.worn(id, party.slot(k)) == k and field.s.armory == stock, "equip without stock")
 		field.close()
 		check(pad._down == 0 and pad._fingers.is_empty(), "shop touch released")
 	party.state = snapshot
@@ -182,24 +165,6 @@ func check_shop_taps():
 	field.swap_touch_ab = swap
 	ui.refresh_touch()
 	check(geometry() == original, "restore controls after shop")
-
-
-func tap_inventory_area(code: int, index: int):
-	await RenderingServer.frame_post_draw
-	for area in field.areas:
-		if area[1] != code or area[2] != index:
-			continue
-		var r: Rect2 = area[0]
-		# 实际发出一对原生按下和松开事件。
-		for factor in [.73, .23, .89, .11, .5]:
-			var pt: Vector2 = (
-				field.get_global_transform() * Vector2(r.position.x + factor * r.size.x, r.get_center().y)
-			)
-			if pad._captures(pt, pad._hit(pt)):
-				continue
-			await screen_tap(pt)
-			return
-	check(false, "no direct inventory touch point " + str([code, index]))
 
 
 func check_list_taps():
@@ -215,46 +180,43 @@ func check_list_taps():
 		field.open_commands()
 		choose(1)
 		choose(0)
-		await RenderingServer.frame_post_draw
-		var second: Rect2 = field.areas[1][0]
-		var pt: Vector2 = field.get_global_transform() * second.get_center()
-		check(not pad._captures(pt, pad._hit(pt)), "second member reachable at center")
 		var saved_order: Array = field.s.order.duplicate()
-		await screen_tap(pt)
-		check(
-			field.current.extra.placed == [saved_order[1]] and field.s.order == saved_order,
-			"tap stages exactly one member"
-		)
-		tap(5)
-		check(
-			field.current.id == "order" and field.current.extra.waiting == saved_order, "cancel undoes pick"
-		)
+		key(KEY_F1)
+		await screen_tap(field.get_global_transform() * Vector2(327, 383))
+		check(field.current.extra.placed.is_empty(), "touching a name does not move it")
+		key(KEY_F1)
+		tap(2)
+		await wait_release()
+		tap(pad.A)
+		check(field.current.extra.placed == [saved_order[1]] and field.s.order == saved_order, "stage one member")
+		tap(pad.B)
+		check(field.current.id == "order" and field.current.extra.waiting == saved_order, "undo")
 		field.close()
 		field.open_commands()
 		choose(3)
-		await tap_inventory_area(field.MenuInput.Hit.BAG_GROUP, stock)
-		check(field.current.id == "bag" and field.current.pos == 0, "tap stock once without turning page")
+		tap(0)
+		await wait_release()
+		tap(pad.A)
+		check(field.current.id == "bag" and field.current.pos == 0, "stock opens at top")
 		tap(1)
+		await wait_release()
 		tap(2)
-		tap(5)
+		await wait_release()
+		tap(pad.B)
 		check(field.current.id == "packs" and field.current.pos == stock, "back to stock")
-		await tap_inventory_area(field.MenuInput.Hit.BAG_GROUP, stock)
-		check(field.current.id == "bag" and field.current.pos == 11, "one touch restores exact page and row")
+		tap(pad.A)
+		check(field.current.id == "bag" and field.current.pos == 11, "restore stock page and row")
 		field.close()
 		field.service({"lines": [0x49]})
-		key(KEY_RIGHT)
-		await tap_inventory_area(field.MenuInput.Hit.BAG_GROUP, stock)
+		tap(1)
+		await wait_release()
+		tap(0)
+		await wait_release()
+		tap(pad.A)
 		check(field.current.id == "bag" and field.current.pos == 0, "shop inventory starts at top")
-		await RenderingServer.frame_post_draw
-		for area in field.areas:
-			if area[1] != field.MenuInput.Hit.BAG_PAGE:
-				continue
-			var arrow: Vector2 = (
-				field.get_global_transform() * Vector2(560 if area[2] == 1 else 411, area[0].get_center().y)
-			)
-			check(not pad._captures(arrow, pad._hit(arrow)), "shop page arrow outside B and pad")
-		await tap_inventory_area(field.MenuInput.Hit.BAG_PAGE, 1)
-		check(field.current.id == "bag" and field.current.pos == 10, "tap sale pager once, no B press")
+		tap(1)
+		await wait_release()
+		check(field.current.id == "bag" and field.current.pos == 10, "sale pager via pad")
 		field.close()
 	party.state = previous
 	field.command = command
@@ -337,18 +299,19 @@ func directions(cross: bool):
 
 func check_attract(opening: Array):
 	var title = ui.title_screen
-	var initial = field.touch_style
-	var former_a := point(4)
-	for at in [former_a, pad._center(pad._pad), Vector2(root.size) * .5]:
+	var initial: int = field.touch_style
+	for button in [pad.A, pad.B]:
 		title.cursor = 1
 		ui.advance((title.IDLE_TICKS + 800.) / 60.)
-		check(ui.mode == ui.Mode.ATTRACT and not pad.visible, "idle roll clears controls")
+		check(ui.mode == ui.Mode.ATTRACT and pad.visible, "idle roll keeps virtual keys")
 		check(field.touch_style == initial, "idle keeps control preference")
-		if at == former_a:
+		if button == pad.A:
 			await snap("title_roll")
-		await screen_tap(at)
-		check(ui.mode == ui.Mode.MENU and title.cursor == 1, "single tap only returns from roll " + str(at))
-		check(pad.visible and pad._fingers.is_empty() and geometry() == opening, "restore original controls")
+		await screen_tap(Vector2(root.size) * .5)
+		check(ui.mode == ui.Mode.ATTRACT, "background does not dismiss roll")
+		await screen_tap(point(button))
+		check(ui.mode == ui.Mode.MENU and title.cursor == 1, "virtual key returns from roll")
+		check(pad.visible and pad._fingers.is_empty() and geometry() == opening, "same controls")
 	title.cursor = 0
 	ui.advance((title.IDLE_TICKS + 800.) / 60.)
 	var stick := InputEventJoypadMotion.new()

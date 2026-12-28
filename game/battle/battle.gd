@@ -365,6 +365,18 @@ func choice(action: String, target: Dictionary = {}, action_id := 0) -> Dictiona
 	return {"action": action, "target": target, "k": action_id}
 
 
+# 按本回合的指令判断是否已有人布同一阵，撤销指令后即可重选。
+func formation_notice(k: int) -> String:
+	if k < 21 or k > 30:
+		return ""
+	if Army.same_formation(k, buffs[0].form):
+		return "已经是" + army.spell(k).name
+	for order in plans.values():
+		if order.action == "spell" and order.k == k:
+			return "本回合已下令布此阵"
+	return ""
+
+
 func available_tp() -> int:
 	var remaining := army.available()
 	for plan in plans.values():
@@ -917,8 +929,12 @@ func magic(
 	var spell := army.spell(spell_id)
 	var prefix: String = caster.title + " 施展" + spell.name + "　"
 	large_fire = spell_id >= 3 and spell_id <= 5
-	if not force and not free_cast and not _pay_strategy(caster, spell_id, spell.cost, prepaid):
-		return prefix + "谋略值不足"
+	if not force and not free_cast:
+		# 出手时只看实际阵型，避免重复扣点、刷新静寂阵或改写八卦阵眼。
+		if caster.side == 0 and spell.kind == 4 and Army.same_formation(spell_id, buffs[0].form):
+			return "已经是" + spell.name
+		if not _pay_strategy(caster, spell_id, spell.cost, prepaid):
+			return prefix + "谋略值不足"
 	cue = 0x34
 	# $BA64 布阵独立于免策。指令发出后，人数不足仍扣谋略值。
 	if spell.kind == 4:

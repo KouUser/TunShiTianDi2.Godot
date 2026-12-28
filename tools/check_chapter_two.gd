@@ -5,6 +5,7 @@ const ChapterOne = preload("res://game/story/chapter_one.gd")
 const Two = preload("res://game/story/chapter_two.gd")
 const Step = Two.Step
 const DIRS = [Vector2i.DOWN, Vector2i.UP, Vector2i.RIGHT, Vector2i.LEFT]
+const ZHOU_BAG := [[14, 1, false], [37, 1, false], [45, 1, false], [50, 1, false]]
 var app
 var ui
 var c
@@ -481,6 +482,30 @@ func handover_check():
 	check(f.records.restore(9), "continue at Yuan")
 
 
+func check_zhou_at_gate():
+	# 战场接受后按旧档的空行囊保存，读档不应重新发放。再回到战前走拒收路线。
+	check(f.records.write(8), "save before Zhou Cang")
+	go(296, 48)
+	battle(15)
+	var stock: Array = f.s.armory.duplicate(true)
+	answer_zhou(true)
+	pages()
+	check(12 in f.s.order, "Zhou Cang accepts at the gate")
+	if failures:
+		return
+	check(army.bag(12) == ZHOU_BAG and army.loadout(12).is_empty(), "Zhou Cang carries his kit at the gate")
+	check(f.s.armory == stock, "no shared gear from surrender")
+	if failures:
+		return
+	record(9)
+	check(army.bag(12) == ZHOU_BAG and f.s.armory == stock, "keep Zhou Cang's bag on reload")
+	army.bag(12).clear()
+	record(9)
+	c.roster.join(12)
+	check(army.bag(12).is_empty() and army.loadout(12).is_empty() and f.s.armory == stock, "no retroactive kit")
+	check(f.records.restore(8), "restore before surrender")
+
+
 func flow():
 	# —— 开局注入：第一章完，队伍随刘备入冀州 ——
 	f.army.reset(true)
@@ -810,12 +835,17 @@ func flow():
 	check(c.step == Step.BANDITS, "Xiahou Dun won")
 	if not low_level:
 		retry_ferry()
+		check_zhou_at_gate()
+		if failures:
+			return
 	go(296, 48)
 	battle(15)
 	check(c.step == Step.BANDITS, "Zhou Cang fight")
+	var stock_before_zhou: Array = f.s.armory.duplicate(true)
 	answer_zhou(false)
 	pages()
 	check(not f.s.members.has("12") and not ui.busy(), "decline now, recruit later")
+	check(f.s.armory == stock_before_zhou, "no gear on refusal")
 	walk(Vector2i.UP)
 	check(c.code == "06" and app.people.active.size() == 4, "three bandits plus leader after refusal")
 	record(9)
@@ -823,6 +853,17 @@ func flow():
 	visit(22, 24)
 	yes()
 	check(12 in f.s.order and c.step == Step.GUCHENG, "Zhou Cang joins")
+	if failures:
+		return
+	check(army.bag(12) == ZHOU_BAG and f.s.armory == stock_before_zhou, "personal kit in camp")
+	check(army.stats(12).ap == 0 and army.stats(12).ac == 0, "carried gear adds no stats")
+	if failures:
+		return
+	for row in ZHOU_BAG:
+		army.equip(12, army.equipment_options(12).rfind(row))
+	check(army.gear(12) == [14, 37, 45, 50, 0, 0] and army.bag(12).is_empty(), "equip the four personal items")
+	check(army.stats(12).ap == 20 and army.stats(12).ac == 30, "Zhou Cang equipped stats")
+	check(f.s.armory == stock_before_zhou, "equipping uses only the personal kit")
 	check(app.people.active.size() == 3 and not app.people.by_role(12), "only recruits leave")
 	for a in app.people.active:
 		check(
@@ -939,6 +980,7 @@ func flow():
 		"Guan and Zhou rejoin"
 	)
 	record(9)
+	check(army.gear(12) == [14, 37, 45, 50, 0, 0] and army.bag(12).is_empty(), "keep Zhou Cang gear through reunion")
 	visit(13, 8)
 	yes()
 	check(3 in f.s.order and 11 in f.s.order and app.people.active.is_empty(), "Zhang and Zhao rejoin")

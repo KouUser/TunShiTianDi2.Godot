@@ -141,14 +141,6 @@ func equipment():
 	check(field.current.id == "bag" and field.s.gold == 5000 - 3 * price, "cancel sale")
 
 
-func center(index: int) -> Vector2:
-	for area in field.areas:
-		if area[1] == index:
-			return field.get_global_transform() * area[0].get_center()
-	check(false, "missing hit area " + str(index))
-	return Vector2.ZERO
-
-
 func tap_point(at: Vector2, double := false):
 	for down in [true, false]:
 		var event := InputEventScreenTouch.new()
@@ -161,21 +153,21 @@ func tap_point(at: Vector2, double := false):
 
 func rapid_taps():
 	open_shop()
+	var pad = ui.touch
+	field.virtual_buttons = true
+	ui.refresh_touch()
+	var buy: Vector2 = pad._center(pad._keys[pad.A])
 	for i in 2:
-		await RenderingServer.frame_post_draw
-		tap_point(center(0))
+		tap_point(buy)
 	await snap("confirm")
 	await RenderingServer.frame_post_draw
-	check(field.current.rows == ["是", "否"] and field.current.pos == 0, "tap_point confirmation")
-	var buy := center(0)
-	var leave := center(1)
+	check(field.current.rows == ["是", "否"] and field.current.pos == 0, "buy confirmation")
 	for i in 10:
 		tap_point(buy, i % 2 == 1)
-		check(field.s.gold == 5000 - PRICE * (i + 1), "one charge per tap_point %d" % i)
+		check(field.s.gold == 5000 - PRICE * (i + 1), "one charge per A press %d" % i)
 	await RenderingServer.frame_post_draw
-	check(center(0) == buy and center(1) == leave, "same hit areas after redraw")
 	check(party.bag(1) == [[PILL, 9, false], [PILL, 1, false]], "cross stack boundary")
-	tap_point(leave)
+	tap_point(pad._center(pad._keys[pad.B]))
 	check(field.current.id == "offers" and field.s.gold == 4500, "exit without buying")
 
 
@@ -198,7 +190,7 @@ func virtual_buttons():
 	key(KEY_Z)
 	key(KEY_Z)
 	await RenderingServer.frame_post_draw
-	var buy := center(0)
+	var buy: Vector2 = pad._center(pad._keys[pad.A])
 	for i in 5:
 		for down in [true, false]:
 			var event := InputEventScreenTouch.new()

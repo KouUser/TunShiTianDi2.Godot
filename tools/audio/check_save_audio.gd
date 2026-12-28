@@ -1,0 +1,105 @@
+extends "res://tools/check_system.gd"
+## 通过存档菜单检查实际出声的声道，包含普通与增强两套音效。只写独立测试目录。
+
+
+func gamepad_confirm():
+	var button := InputEventJoypadButton.new()
+	button.button_index = JOY_BUTTON_A
+	for pressed in [true, false]:
+		button.pressed = pressed
+		app._input(button)
+
+
+func touch_confirm():
+	var finger := InputEventScreenTouch.new()
+	finger.position = ui.touch._center(ui.touch._keys[ui.touch.A])
+	for pressed in [true, false]:
+		finger.pressed = pressed
+		app._input(finger)
+
+
+func expect_sound(action: Callable, id: int, label: String):
+	var fx = app.sfx
+	var index: int = fx._turn
+	action.call()
+	check(fx._turn == (index + 1) % fx.VOICES, "one sound: " + label)
+	var voice: AudioStreamPlayer = fx.players[index]
+	check(voice.playing and voice.bus == &"SFX" and voice.stream == fx.clip(id), "clip: " + label)
+
+
+func exercise(slot: int, accept: Callable):
+	var fx = app.sfx
+	var record: String = field.records.path(slot)
+	field.current.pos = slot - 1
+	field.s.gold = slot * 100
+	check(not field.records.exists(slot), "fresh slot")
+	expect_sound(accept, 0x36, "first save")
+	check(field.info.contains("已保存到") and field.records.read(slot).state.gold == slot * 100, "first write")
+	var before := FileAccess.get_sha256(record)
+
+	field.s.gold += 1
+	expect_sound(accept, fx.CONFIRM, "ask before overwrite")
+	check(field.current.id == "confirm" and field.current.pos == 0, "cancel is selected")
+	expect_sound(accept, fx.CONFIRM, "confirm cancel")
+	check(FileAccess.get_sha256(record) == before, "cancel kept the file")
+	expect_sound(accept, fx.CONFIRM, "ask again")
+	key(KEY_DOWN)
+	expect_sound(accept, 0x36, "confirmed overwrite")
+	check(field.info.contains("已保存到") and field.records.read(slot).state.gold == slot * 100 + 1, "overwrite committed")
+	check(FileAccess.get_sha256(record + ".bak") == before, "previous save kept")
+	var after := FileAccess.get_sha256(record)
+
+	# 模拟队伍还没走到下一格，写入必须失败，不能播成功音。
+	accept.call()
+	key(KEY_DOWN)
+	app.dest = app.pos + Vector2.RIGHT
+	expect_sound(accept, fx.CONFIRM, "failed overwrite")
+	app.dest = app.pos
+	check(field.info == field.records.save_error and FileAccess.get_sha256(record) == after, "refused write")
+	print("SAVE SOUND slot=", slot, " enhanced=", fx.stereo)
+
+
+func run():
+	AudioServer.set_bus_mute(0, true)
+	load_game()
+	field.prefs = ""
+	party.reset()
+	field.update_walk()
+	ui.xuzhou()
+	ui.change(ui.Mode.FIELD)
+	field.touch_style = field.Options.TouchStyle.CROSS
+	ui.refresh_touch()
+	await process_frame
+	field.open_commands()
+	choose(5)
+	check(field.current.id == "slots", "save list")
+	for enhanced in [false, true]:
+		app.sfx.stereo = enhanced
+		var first := 8 if enhanced else 1
+		exercise(first, key.bind(KEY_Z))
+		if failed: break
+		exercise(first + 1, gamepad_confirm)
+		if failed: break
+		exercise(first + 2, touch_confirm)
+		if failed: break
+	if not failed:
+		field.current.pos = 14
+		app.dest = app.pos + Vector2.RIGHT
+		expect_sound(key.bind(KEY_Z), app.sfx.CONFIRM, "failed first save")
+		app.dest = app.pos
+		check(not field.records.exists(15), "no file on failure")
+		var turn: int = app.sfx._turn
+		check(field.records.write(15) and app.sfx._turn == turn, "storage alone stays silent")
+
+		# 主档可写，随档的东征记录校验不通过。只提示部分失败。
+		field.s.chapter = 6
+		field.s.flags = {"chapter_six": ui.campaign.Six.Step.COMPLETE, "end_done": true}
+		ui.wu._loaded_state = field.s
+		ui.wu.archive.progress.party = {"state": {}}
+		field.current.pos = 13
+		expect_sound(key.bind(KEY_Z), app.sfx.CONFIRM, "incomplete campaign save")
+		check(field.records.exists(14) and field.info.contains("灭吴进度写入失败"), "partial write reported")
+	print("SAVE AUDIO ", checks, " checks, ", failed, " failures")
+	app.queue_free()
+	await process_frame
+	quit(int(failed > 0))

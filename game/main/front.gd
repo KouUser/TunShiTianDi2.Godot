@@ -40,6 +40,7 @@ var battlefield := preload("res://game/battle/battle_canvas.gd").new()
 var screen: Control
 var black := ColorRect.new()
 const TitleArt = preload("res://game/title/title_art.gd")
+const Layout = preload("res://game/ui/view_layout.gd")
 var art: TitleArt
 var roster: Roster
 const DialogueBox = preload("res://game/ui/dialogue_box.gd")
@@ -209,18 +210,35 @@ func label(
 	node.add_theme_color_override("font_color", ink)
 
 
+func align_screen() -> void:
+	var size := get_viewport().get_visible_rect().size
+	if size.x <= 0. or size.y <= 0.:
+		return
+	var ratio := minf(size.x / screen.size.x, size.y / screen.size.y)
+	var battle: bool = mode == Mode.COMMAND and field.combat and field.current.get("id") != "inspect"
+	if battle or mode in [Mode.TITLE, Mode.MENU, Mode.PROLOGUE]:
+		ratio = Layout.fc_scale(size)
+	elif mode == Mode.ATTRACT:
+		ratio = minf(size.x / 960., size.y / screen.size.y)
+	screen.scale = Vector2.ONE * ratio
+	screen.position = Layout.bottom(size, ratio) if battle else Layout.centered(size, ratio)
+
+
 func fit():
 	var size := get_viewport().get_visible_rect().size
 	if size.x <= 0. or size.y <= 0.:
 		return
 	art.fit(size)
-	screen.scale = Vector2.ONE * minf(size.x / screen.size.x, size.y / screen.size.y)
-	screen.position = ((size - screen.size * screen.scale) * .5).round()
+	align_screen()
+	if title_screen.visible:
+		title_screen.queue_redraw()
 	# 菜单和交谈时行军暂停，变更窗口尺寸仍需立即更新下层地图。
 	if host.grid and not battlefield.visible and not black.visible:
 		host.refresh()
 	if box.is_visible_in_tree():
 		box.layout()
+	if mode == Mode.PROLOGUE:
+		title_screen.opening.fit_picture()
 	if field.visible:
 		field.queue_redraw()
 
@@ -239,6 +257,7 @@ func change(state: Mode):
 	if state not in [Mode.TALK, Mode.FIELD]:
 		dialogue_hold.reset()
 	mode = state
+	align_screen()
 	refresh_touch()
 	field.visible = state == Mode.COMMAND
 	# 古城只开对白框，保留遇敌消隐后已经展开的城池全景。
@@ -700,8 +719,7 @@ func refresh_touch():
 		style = field.Options.TouchStyle.HIDDEN
 	var layout: int = touch.Layout.FIELD
 	if mode == Mode.ATTRACT:
-		# 待机列传横跨画面两侧，隐藏本次显示，退出时仍按玩家原设置恢复。
-		style = field.Options.TouchStyle.HIDDEN
+		# 列传也只响应按键，保留玩家设置的虚拟键供随时返回。
 		layout = touch.Layout.ATTRACT
 	elif field.combat:
 		layout = touch.Layout.BATTLE
@@ -736,14 +754,14 @@ func touch_key(code: Key, echo: bool):
 	handle(event, true)
 
 
-# 关口等待可用任意按键跳过。等候孔明时只接受确认、取消和触屏。
+# 关口等待可用任意按键跳过。等候孔明时只接受确认和取消。
 func _disturbs_sleep(event: InputEvent) -> bool:
 	var any_press: bool = campaign.code == "31"
 	if event is InputEventKey:
 		if not event.pressed or event.echo:
 			return false
 		return any_press or event.keycode in ACCEPT or event.keycode in BACK
-	return field.MenuInput.tap(event)
+	return false
 
 
 func _handle_approach(event: InputEvent) -> void:
@@ -772,8 +790,7 @@ func handle(event: InputEvent, virtual := false) -> bool:
 		field.input_event(event)
 		get_viewport().set_input_as_handled()
 		return true
-	var tap: bool = field.MenuInput.tap(event)
-	if mode in [Mode.TITLE, Mode.MENU] and (tap or (event is InputEventKey and event.pressed)):
+	if mode in [Mode.TITLE, Mode.MENU] and event is InputEventKey and event.pressed:
 		title_screen.ticks = 0.
 	if (
 		busy()
@@ -791,13 +808,6 @@ func handle(event: InputEvent, virtual := false) -> bool:
 	if title_screen.visible:
 		title_screen.input_event(event)
 		get_viewport().set_input_as_handled()
-		return true
-	if tap and mode in [Mode.TITLE, Mode.TALK]:
-		get_viewport().set_input_as_handled()
-		if mode == Mode.TITLE:
-			home()
-		else:
-			advance_page()
 		return true
 	if mode == Mode.BOOK:
 		if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_Y:

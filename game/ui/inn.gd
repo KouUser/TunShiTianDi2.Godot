@@ -85,7 +85,6 @@ func answer(choice: int, confirm := true):
 		return
 	field.current.pos = choice if confirm else field.current.pos
 	field.current.rows = []
-	field.areas.clear()
 	field.queue_redraw()
 	frame = -1
 	_fraction = 0.

@@ -91,7 +91,17 @@ func field_spells():
 			party.state.spent == spent + party.spell(k).cost and party.state.form == k - 21,
 			"march formation " + str(k)
 		)
+		for i in 12:
+			key(KEY_Z)
+		check(
+			party.state.spent == spent + party.spell(k).cost and party.state.form == k - 21,
+			"repeat confirm only pays once " + str(k)
+		)
 		field.close()
+	party.state.spent = party.capacity()
+	cast(27)
+	check(field.info == "已经是" + party.formation(), "current formation even with no points")
+	field.close()
 	cast(21)
 	check(party.state.form == 0, "scatter")
 	field.close()

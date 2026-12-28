@@ -52,6 +52,41 @@ func open_display() -> void:
 	field.queue_redraw()
 
 
+func check_setting_touches() -> void:
+	var swap_pos: int = field.current.rows.find(Options.Option.SWAP_TOUCH)
+	var style_pos: int = field.current.rows.find(Options.Option.TOUCH_STYLE)
+	var points := {}
+	for area in field.touch_options:
+		if area[2] == 1:
+			points[area[1]] = field.get_global_transform() * (area[0].get_center() + Vector2.RIGHT * 128.)
+	check(points.size() == 3, "only control settings accept taps")
+	var swap: Vector2 = points[swap_pos]
+	var style: Vector2 = points[style_pos]
+	var initial: bool = field.swap_touch_ab
+	var current: int = field.current.pos
+	contact(0, swap, true)
+	drag(0, style)
+	contact(0, swap, false)
+	check(field.swap_touch_ab == initial, "no change after dragging between rows")
+	contact(0, style, true)
+	contact(1, swap, true)
+	contact(0, style, false)
+	contact(1, swap, false)
+	check(field.swap_touch_ab == initial and field.current.pos == current, "two touches do not edit settings")
+	await tap(swap)
+	check(field.swap_touch_ab != initial, "single tap swaps A and B")
+	await tap(swap)
+	check(field.swap_touch_ab == initial, "swap back")
+	key(KEY_F1)
+	contact(0, style, true)
+	contact(1, swap, true)
+	contact(0, style, false)
+	contact(1, swap, false)
+	check(touch.visible and field.touch_style == Options.TouchStyle.DISC, "restore without cycling style")
+	check(field.swap_touch_ab == initial and not touch.editor, "restore does not edit A/B")
+	field.current.pos = current
+
+
 func check_controls() -> void:
 	var g: Geometry = touch.geometry
 	for i in 3:
@@ -148,7 +183,10 @@ func run() -> void:
 	var base := positions()
 	await snap("01-settings")
 	if shots:
-		for area in field.areas:
+		await check_setting_touches()
+	var before_edit := FileAccess.get_sha256(config_path) if FileAccess.file_exists(config_path) else ""
+	if shots:
+		for area in field.touch_options:
 			if area[1] == field.current.pos:
 				await tap(field.get_global_transform() * area[0].get_center())
 				break
@@ -198,7 +236,8 @@ func run() -> void:
 		touch._down == 0 and touch._fingers.is_empty() and app.walking_direction() == Vector2.ZERO,
 		"no gameplay actions"
 	)
-	check(field.touch_layout.is_empty() and not FileAccess.file_exists(config_path), "draft not saved")
+	var during_edit := FileAccess.get_sha256(config_path) if FileAccess.file_exists(config_path) else ""
+	check(field.touch_layout.is_empty() and during_edit == before_edit, "draft not saved")
 	var preview := positions()
 	check_controls()
 	await snap("04-adjusted")

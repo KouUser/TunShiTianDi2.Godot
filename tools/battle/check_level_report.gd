@@ -68,10 +68,12 @@ func read_pages(label: String):
 				key(KEY_Z)
 			1:
 				var tap_point := InputEventScreenTouch.new()
-
-				tap_point.position = Vector2(640, 620)
-				tap_point.pressed = true
-				app._input(tap_point)
+				tap_point.position = Vector2(root.size) * .5
+				for down in [true, false]:
+					tap_point.pressed = down
+					app._input(tap_point)
+				check(app.sfx._turn == voice and field.current.title == expected, "tap leaves results open")
+				ui.touch_key(KEY_ENTER, false)
 			2:
 				key(KEY_SPACE)
 			3:

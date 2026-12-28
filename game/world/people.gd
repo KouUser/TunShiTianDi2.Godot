@@ -2,6 +2,7 @@ extends RefCounted
 ## 只管居民实例、行走和台词，是否出场由剧情规则决定。
 const Changban = preload("res://game/story/changban.gd")
 var visitors: Dictionary = {}
+const LETTER_WRITER := 0x2000
 const Cues = preload("res://game/story/resident_cues.gd")
 const Rift = preload("res://game/story/time_rift.gd")
 const Chapter = preload("res://game/story/chapter_one.gd")
@@ -526,7 +527,21 @@ func begin(host) -> int:
 	return speaker.id
 
 
+# 刘封、张松没有同名的常驻人物。只在读信时借用武将头像，不改地图人物表和主线对话。
+func letter_writer(officer: int) -> void:
+	var who: String = army.who(officer)
+	if by_name.has(who):
+		return
+	visitors[LETTER_WRITER] = {"name": who, "id": officer, "face": LETTER_WRITER}
+	by_name[who] = LETTER_WRITER
+	portraits[LETTER_WRITER] = army.face(officer)
+
+
 func finish():
+	if visitors.has(LETTER_WRITER):
+		by_name.erase(visitors[LETTER_WRITER].name)
+		visitors.erase(LETTER_WRITER)
+		portraits.erase(LETTER_WRITER)
 	if speaker:
 		# $D6AA 退出对白只关闭窗口，保留当前朝向，直到下一次移动或剧情转身。
 		speaker.delay = maxi(speaker.delay, 85)

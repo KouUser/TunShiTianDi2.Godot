@@ -2,6 +2,8 @@ extends ColorRect
 ## 战场在界面下方。远景、地面及近景只处理光照和焦距，武将仍按菜单的 1280×720 坐标落位。
 const Outline = preload("res://game/paper/actor_outline.gd")
 const MapStage = preload("res://game/paper/stage.gd")
+const Paint = preload("res://game/battle/battle_paint.gd")
+const Layout = preload("res://game/ui/view_layout.gd")
 # 战斗画格的局部坐标每个原图像素占 3 个单位，屏幕倍率与行军地图共用。
 const CARD_PIXEL := 3.
 const Changban = preload("res://game/state/changban_party.gd")
@@ -31,6 +33,18 @@ const RAYS = [.82, .39, 1.26, .85, .45, .45, .32, 0.]
 var kind := -1
 var light := ShaderMaterial.new()
 var formation := Node2D.new()
+# 相对于 48 高的常规站姿，窄屏最后一行的头顶可能高出原命中区。
+var head_extra := 0
+var span := 1280.
+var inset := 0.
+var compact := 0.
+var gauge_left := float(Paint.GAUGE_LEFT)
+var gauge_width := float(Paint.GAUGE_WIDTH)
+var label_gap := Paint.LABEL_GAP
+var foot_gap := 0
+var rank_offset := 0
+var _first_heel := 165.
+var _row_pitch := 84.
 var _formation_origin := Vector2.ZERO
 var _hit_shift := Vector2.ZERO
 var strike := preload("res://game/battle/battle_strike.gd").new()
@@ -100,17 +114,53 @@ func setup():
 	hide()
 
 
+func _fit_columns() -> void:
+	span = Layout.span(size)
+	inset = (1280. - span) * .5
+	# 原卡每侧 64/256。3:2 及更窄按四分之一屏宽绘制，两军中间留出描边。
+	# 从 3:2 到 16:9 平滑过渡至宽屏布局，不改变每格代表的兵力。
+	compact = smoothstep(0., 200., 1280. - span)
+	gauge_width = roundf(lerpf(Paint.GAUGE_WIDTH, span * .25, compact))
+	gauge_left = roundf(lerpf(Paint.GAUGE_LEFT, 640. - gauge_width - 9., compact))
+	label_gap = Paint.LABEL_GAP + roundi(9. * compact)
+	# 出列后两军最近只有 32 个 FC 像素。为 16 像素的选将手标和两侧轮廓让位。
+	rank_offset = roundi(compact * clampf(60. - span / 16., 4., 12.))
+
+
+func row_y(slot: int) -> int:
+	# 只在最终落位时取整，避免五排逐行积累误差。
+	return roundi(_first_heel + _row_pitch * slot) - 48
+
+
+func _fit_rows(ratio: float, pixel: float) -> void:
+	# 城墙与栏杆占原画顶部 36/240。战斗指令贴底，地平线下方到指令栏
+	# 之间扣除五排人物和兵力条后，将余量均分给首尾及四个行间。
+	var head := 17. * pixel
+	head_extra = maxi(0, ceili(head - 17. * CARD_PIXEL))
+	var top := (size.y * 36. / 240. - _formation_origin.y) / ratio
+	var bottom := Paint.DOCK_Y - Paint.GAUGE_EDGE
+	var below := Paint.GAUGE_OFFSET + Paint.GAUGE_HEIGHT + Paint.GAUGE_EDGE
+	var rows := Paint.BATTLE_SLOTS_PER_SIDE
+	var gap := (bottom - top - rows * (head + below)) / (rows + 1.)
+	_first_heel = top + gap + head
+	_row_pitch = head + below + gap
+	# 将行间余量分给血条上下两边，不改变行距和底栏。
+	foot_gap = roundi(compact * minf(8., gap * .5))
+
+
 func fit():
 	if size.y <= 0 or size.x <= 0:
 		return
 	light.set_shader_parameter("span", Vector2(size.x * 240. / size.y, 240.))
-	var scale_ui := minf(size.x / 1280., size.y / 720.)
+	var scale_ui := Layout.fc_scale(size)
 	formation.scale = Vector2.ONE * scale_ui
-	_formation_origin = ((size - Vector2(1280., 720.) * scale_ui) * .5).round()
+	_formation_origin = Layout.bottom(size, scale_ui)
+	_fit_columns()
 	formation.position = _formation_origin + _hit_shift
 	light.set_shader_parameter("hit_uv", _hit_shift / size)
-	# 阵位沿用原来的布局，只围绕脚点缩放武将和脚影。地图缩放不带进战斗。
-	var unit_scale := Vector2.ONE * (MapStage.field_scale(size.y) / (CARD_PIXEL * scale_ui))
+	# 只围绕脚点缩放武将和脚影。地图的手动缩放不带进战斗。
+	var unit_scale := Vector2.ONE * (MapStage.field_scale(minf(size.x, size.y)) / (CARD_PIXEL * scale_ui))
+	_fit_rows(scale_ui, unit_scale.y * CARD_PIXEL)
 	for i in units.size():
 		units[i].scale = unit_scale
 		contacts[i].scale = unit_scale
