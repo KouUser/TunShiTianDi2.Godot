@@ -153,18 +153,26 @@ func remove_item(item: int) -> bool:
 	return false
 
 
-# 候补和随行名册之间只转移编号，行装和阵形留在原位。剧情入队和永久离队另走 join / leave。
+# 编成所和东征营地手动调将时交接行装，剧情调遣仍保留各人的装备和道具。
 func transfer(id: int, joining: bool, replenish_living: bool):
 	var source: Array = s.reserve if joining else s.order
 	var target: Array = s.order if joining else s.reserve
 	assert(id in source and id not in target)
 	source.erase(id)
 	target.append(id)
-	if not joining and s.advisor == id:
-		s.advisor = 0
-	# $9137 编成所补足健在者，东征在营中调将不补兵。
-	if joining and replenish_living and army.standing(id):
-		army.replenish(id)
+	if joining:
+		army.equip_set(id, true)
+		# $9137 编成所补足健在者，东征在营中调将不补兵。
+		if replenish_living and army.standing(id):
+			army.replenish(id)
+	else:
+		if s.advisor == id:
+			s.advisor = 0
+		army.equip_set(id, false)
+		var bag: Array = army.bag(id)
+		for row in bag:
+			army.stash(row[0], row[1])
+		bag.clear()
 
 
 # 调遣只换行军槽，保留原来的兵力、携带物及装备。

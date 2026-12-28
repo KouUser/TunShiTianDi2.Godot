@@ -141,6 +141,79 @@ func equipment():
 	check(field.current.id == "bag" and field.s.gold == 5000 - 3 * price, "cancel sale")
 
 
+func sale_quantity():
+	open_shop()
+	var bag: Array = party.bag(1)
+	bag.assign([[PILL, 9, false], [PILL, 4, false]])
+	key(KEY_RIGHT)
+	choose(0)
+	choose(0)
+	var unit: int = party.sale_price(PILL)
+	check(unit == 37 and field.current.pos == 0, "round each unit and start on cancel")
+	ui.touch_key(KEY_LEFT, false)
+	check(field.current.title.contains("×9，获得 333 金") and field.current.pos == 0, "quick maximum")
+	button(JOY_BUTTON_DPAD_RIGHT)
+	check(field.current.title.contains("×1，获得 37 金"), "wrap to one")
+	key(KEY_RIGHT)
+	key(KEY_X)
+	check(field.current.id == "bag" and field.s.gold == 5000 and bag[0][1] == 9, "back cancels quantity")
+	key(KEY_Z)
+	key(KEY_RIGHT)
+	key(KEY_RIGHT)
+	key(KEY_DOWN)
+	check(field.current.title.contains("×3，获得 111 金") and field.visible_letters() < 0, "live total")
+	await snap("sell_three")
+	key(KEY_Z)
+	check(bag == [[PILL, 6, false], [PILL, 4, false]] and field.s.gold == 5111, "only selected stack")
+	check(field.current.id == "bag" and field.current.pos == 0, "keep sale cursor")
+
+	open_shop(5000, 0x49)
+	field.s.armory.assign([[9, 42, false], [8, 1, false]])
+	key(KEY_RIGHT)
+	choose(field.current.rows.find("辎重"))
+	choose(1)
+	var held := InputEventKey.new()
+	held.pressed = true
+	held.keycode = KEY_RIGHT
+	held.echo = true
+	app._input(held)
+	check(field.current.extra.sale.count == 1, "no repeat carried from opening the sale")
+	key(KEY_RIGHT)
+	for i in 8:
+		app._input(held)
+	check(field.current.extra.sale.count > 10, "accelerate held direction")
+	for i in 8:
+		app._input(held)
+	check(field.current.extra.sale.count == 42, "hold stops at maximum")
+	await snap("sell_stock")
+	key(KEY_DOWN)
+	key(KEY_Z)
+	check(field.s.armory == [[8, 1, false]], "remove all from sorted stock")
+	check(field.s.gold == 5000 + 42 * party.sale_price(9), "weapon shop proceeds")
+
+	open_shop(party.GOLD_MAX - unit * 2 - 1)
+	party.bag(1).append([PILL, 5, false])
+	var before: Dictionary = field.s.duplicate(true)
+	for count in [-1, 0, 3, 6]:
+		party.sell(1, 0, false, count)
+		check(field.s == before, "invalid sale quantity %d" % count)
+	key(KEY_RIGHT)
+	choose(0)
+	choose(0)
+	key(KEY_LEFT)
+	check(field.current.extra.sale.count == 2, "limit to fully paid units")
+	await snap("sell_limit")
+	choose(1)
+	check(field.s.gold == party.GOLD_MAX - 1 and party.bag(1)[0][1] == 3, "no excess items consumed")
+	key(KEY_Z)
+	key(KEY_LEFT)
+	check(field.current.pos == 0 and field.current.title.contains("×1，获得 1 金"), "last coin")
+	await snap("sell_last_coin")
+	choose(1)
+	key(KEY_Z)
+	check(field.info == "金钱已满" and party.bag(1)[0][1] == 2, "stop at gold cap")
+
+
 func tap_point(at: Vector2, double := false):
 	for down in [true, false]:
 		var event := InputEventScreenTouch.new()
@@ -222,6 +295,7 @@ func run():
 	await rapid_keys()
 	await limits()
 	equipment()
+	await sale_quantity()
 	if DisplayServer.get_name() != "headless":
 		await rapid_taps()
 	await virtual_buttons()

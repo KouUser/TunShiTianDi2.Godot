@@ -19,8 +19,11 @@ func check_camp_lineup():
 	var saved_hp: int = field.army.member(11).hp
 	field.army.set_troops(11, 1)
 	change_officer(11, false)
+	check(field.army.loadout(11).is_empty() and field.army.bag(11).is_empty(), "return gear to camp")
 	check(field.s.form == 3 and field.s.advisor == 8, "four at camp keep formation")
 	change_officer(11, true)
+	check(field.army.worn(11, 0) == WEAPONS[1] and field.army.worn(11, 1) == 42, "equip on deployment")
+	check(field.army.bag(11).is_empty() and field.s.armory.has([88, 9, false]), "camp retains medicine")
 	check(field.s.form == 3 and field.s.advisor == 8, "five at camp keep adviser")
 	check(field.army.member(11).hp == 1, "camp transfer does not refill troops")
 	field.army.set_troops(11, saved_hp)

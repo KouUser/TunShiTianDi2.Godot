@@ -973,6 +973,9 @@ func inventory():
 				cursor(395, y)
 		inventory_line(group.id, entry, y, selected, selling)
 	frame(373, 593 + dy, 807, 67)
+	if p.extra.has("sale"):
+		_sale_quantity(p.extra.sale, 627 + dy)
+		return
 	var start := 592 if total > 1 else 400
 	var notice: bool = group.id >= 0 and not ui.info.is_empty()
 	text(start, 627 + dy, 1153 - start, ui.info if notice else hint, 26, GOLD if notice else WHITE)
@@ -983,6 +986,20 @@ func inventory():
 		cursor(560, 627 + dy, "right", 10, 17)
 	if not active and not selling:
 		inventory_options()
+
+
+func _sale_quantity(sale: Dictionary, y: int):
+	text(400, y, 136, "卖出数量", 26, WHITE)
+	if sale.limit > 1:
+		cursor(552, y, "left", 10, 17)
+		cursor(812, y, "right", 10, 17)
+	text(573, y, 228, "%d / %d" % [sale.count, sale.limit], 26, GOLD, 1)
+	var hint := "向左选最多" if sale.count == 1 else "左右调整"
+	if sale.limit < sale.stock:
+		hint = "受金钱上限限制"
+	else:
+		hint += "　长按快调"
+	text(840, y, 313, hint, 24, DIM, 2)
 
 
 func _draw_inventory_groups(menu: Dictionary, top: int, dy: int, focused: bool) -> void:

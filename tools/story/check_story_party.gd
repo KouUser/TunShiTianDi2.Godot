@@ -101,6 +101,35 @@ func verify_office(blocked: Array, required: Array):
 		check(f.s.order == before and id not in f.s.reserve, "locked %d" % id)
 
 
+func office_gear_checks():
+	setup_party(3, c.Three.Step.XINYE, [7, 9])
+	warp("1D", 15, 27)
+	army.equip_set(7, false)
+	army.bag(7).clear()
+	f.s.armory.assign([[36, 1, false], [army.RED_HARE, 1, false], [84, 4, false]])
+	army.equip_set(7, true)
+	army.bag(7).assign([[84, 9, false], [84, 2, false], [37, 1, false], [0x71, 1, false]])
+	army.bag(9).assign([[42, 1, false]])
+	var other: Dictionary = army.member(9).duplicate(true)
+	check(army.worn(7, 1) == 36 and army.RED_HARE in army.gear(7), "start with armor and mount")
+	office_change(7, false)
+	check(army.loadout(7).is_empty() and army.bag(7).is_empty(), "return all carried and worn items")
+	check(f.s.armory.has([84, 15, false]) and f.s.armory.has([0x71, 1, false]), "stack pills and keep book")
+	for k in [36, 37, army.RED_HARE]:
+		check(f.s.armory.has([k, 1, false]), "return gear %d" % k)
+	record(10)
+	army.stash(38)
+	office_change(7, true)
+	check(army.worn(7, 1) == 38 and army.RED_HARE in army.gear(7), "equip best available on return")
+	check(army.bag(7).is_empty() and f.s.armory.has([84, 15, false]), "leave supplies in stock")
+	check(army.member(9) == other, "never take from a teammate")
+	var stock: Array = f.s.armory.duplicate(true)
+	var gear: Array = army.gear(7)
+	office_change(7, false)
+	office_change(7, true)
+	check(f.s.armory == stock and army.gear(7) == gear, "repeat visit conserves gear")
+
+
 func transfer_checks():
 	setup_party(3, c.Three.Step.XINYE, [7, 9])
 	for k in [0, 1]:
@@ -230,6 +259,7 @@ func formation_checks():
 func flow():
 	c.new_game()
 	transfer_checks()
+	office_gear_checks()
 	formation_checks()
 	if failures:
 		return

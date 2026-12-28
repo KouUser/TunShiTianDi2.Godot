@@ -145,6 +145,34 @@ func refresh(msg: String):
 	ui.alert(msg)
 
 
+func _sale_question(sale: Dictionary) -> String:
+	var label: String = sale.label
+	if sale.stock > 1:
+		label += " ×%d" % sale.count
+	return "卖出%s，获得 %d 金？" % [label, sale.price * sale.count]
+
+
+func change_sale_count(direction: int, repeated: bool):
+	var sale: Dictionary = ui.current.extra.sale
+	# 右键也可从背包打开确认框，先松开再调数量，避免带入上一页的连按。
+	if repeated and not sale.has("repeats"):
+		return
+	sale.repeats = sale.repeats + 1 if repeated else 0
+	var count: int = sale.count
+	if repeated:
+		var step := 1
+		if sale.repeats >= 6:
+			step = 10 if sale.repeats < 16 else 100
+		count = clampi(count + direction * step, 1, sale.limit)
+	else:
+		count = wrapi(count + direction, 1, sale.limit + 1)
+	if count != sale.count:
+		sale.count = count
+		ui.current.title = _sale_question(sale)
+		ui._finish_text()
+		ui.host.sfx.play(0x1a)
+
+
 func actions(e: Dictionary):
 	var k: int = e.k
 	if army.important(k):
@@ -164,10 +192,21 @@ func actions(e: Dictionary):
 		var label: String = army.item(k).name
 		if e.worn >= 0:
 			label = army.who(e.id) + "身上的" + label
-		var amount := mini(price, army.GOLD_MAX - s.gold)
+		var sale := {
+			"label": label,
+			"price": mini(price, army.GOLD_MAX - s.gold),
+			"stock": e.count,
+			"count": 1,
+			"limit": army.sale_limit(price, e.count)
+		}
 		ui.confirm(
-			"卖出%s，获得 %d 金？" % [label, amount], func(): refresh(army.sell(e.id, e.index, e.worn >= 0)), "卖出"
+			_sale_question(sale),
+			func(): refresh(army.sell(e.id, e.index, e.worn >= 0, sale.count)),
+			"卖出"
 		)
+		if e.count > 1:
+			ui.current.extra.sale = sale
+			ui._finish_text()
 		return
 	var options := []
 	if e.worn >= 0:

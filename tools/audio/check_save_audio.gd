@@ -1,5 +1,5 @@
 extends "res://tools/check_system.gd"
-## 通过存档菜单检查实际出声的声道，包含普通与增强两套音效。只写独立测试目录。
+## 行军菜单和役所共用写档反馈。用两套音效检查新建、覆盖、取消与失败，只写临时存档。
 
 
 func gamepad_confirm():
@@ -59,46 +59,91 @@ func exercise(slot: int, accept: Callable):
 	print("SAVE SOUND slot=", slot, " enhanced=", fx.stereo)
 
 
-func run():
-	AudioServer.set_bus_mute(0, true)
-	load_game()
-	field.prefs = ""
+# 走真实对话。37 是役所柜台，121 和 241 是新野两处代办记录的居民。
+func open_office(clerk: int):
+	if clerk != 37:
+		party.state.chapter = 3 if clerk == 121 else 5
+		party.state.flags.xinye_given = true
+		party.state.flags[ui.campaign.Progress.stage_key(party.state.chapter)] = 0
+	var room: String = app.people.cast[clerk].codes[0]
+	app.open_map(app.by_code[room])
+	check(app.people.approach(app, clerk), "reach clerk " + room)
+	if failed:
+		return
+	key(KEY_Z)
+	finish_text()
+	check(field.at_counter() and field.current.title == "役所", "office greeting " + room)
+	if failed:
+		return
+	choose(0)
+	finish_text()
+	check(field.current.extra.get("record_question", false), "ask before saving " + room)
+	if failed:
+		return
+	expect_sound(choose.bind(0), app.sfx.CONFIRM, "office opens slots without saving")
+
+
+func check_saves(clerk: int, folder: String):
 	party.reset()
 	field.update_walk()
+	field.records.folder = folder
 	ui.xuzhou()
 	ui.change(ui.Mode.FIELD)
-	field.touch_style = field.Options.TouchStyle.CROSS
-	ui.refresh_touch()
-	await process_frame
-	field.open_commands()
-	choose(5)
-	check(field.current.id == "slots", "save list")
+	if clerk < 0:
+		key(KEY_X)
+		choose(5)
+	else:
+		open_office(clerk)
+	if failed:
+		return
+	check(field.current.id == "slots" and field.at_counter() == (clerk >= 0), "save list " + str(clerk))
+	if failed:
+		return
 	for enhanced in [false, true]:
 		app.sfx.stereo = enhanced
 		var first := 8 if enhanced else 1
 		exercise(first, key.bind(KEY_Z))
-		if failed: break
+		if failed:
+			return
 		exercise(first + 1, gamepad_confirm)
-		if failed: break
+		if failed:
+			return
 		exercise(first + 2, touch_confirm)
-		if failed: break
-	if not failed:
-		field.current.pos = 14
-		app.dest = app.pos + Vector2.RIGHT
-		expect_sound(key.bind(KEY_Z), app.sfx.CONFIRM, "failed first save")
-		app.dest = app.pos
-		check(not field.records.exists(15), "no file on failure")
-		var turn: int = app.sfx._turn
-		check(field.records.write(15) and app.sfx._turn == turn, "storage alone stays silent")
+		if failed:
+			return
+	field.current.pos = 14
+	app.dest = app.pos + Vector2.RIGHT
+	expect_sound(key.bind(KEY_Z), app.sfx.CONFIRM, "failed first save")
+	app.dest = app.pos
+	check(not field.records.exists(15), "no file on failure")
+	var turn: int = app.sfx._turn
+	check(field.records.write(15) and app.sfx._turn == turn, "storage alone stays silent")
 
-		# 主档可写，随档的东征记录校验不通过。只提示部分失败。
-		field.s.chapter = 6
-		field.s.flags = {"chapter_six": ui.campaign.Six.Step.COMPLETE, "end_done": true}
-		ui.wu._loaded_state = field.s
-		ui.wu.archive.progress.party = {"state": {}}
-		field.current.pos = 13
-		expect_sound(key.bind(KEY_Z), app.sfx.CONFIRM, "incomplete campaign save")
-		check(field.records.exists(14) and field.info.contains("灭吴进度写入失败"), "partial write reported")
+	# 主档可写，随档的东征记录校验不通过。只提示部分失败。
+	field.s.chapter = 6
+	field.s.flags = {"chapter_six": ui.campaign.Six.Step.COMPLETE, "end_done": true}
+	ui.wu._loaded_state = field.s
+	ui.wu.archive.progress.party = {"state": {}}
+	field.current.pos = 13
+	expect_sound(key.bind(KEY_Z), app.sfx.CONFIRM, "incomplete campaign save")
+	check(field.records.exists(14) and field.info.contains("灭吴进度写入失败"), "partial write reported")
+
+
+func run():
+	AudioServer.set_bus_mute(0, true)
+	load_game()
+	field.prefs = ""
+	field.encounters = false
+	field.touch_style = field.Options.TouchStyle.CROSS
+	ui.refresh_touch()
+	await process_frame
+	var base: String = field.records.folder
+	for clerk in [-1, 37, 121, 241]:
+		print("SAVE ENTRY ", "menu" if clerk < 0 else app.people.cast[clerk].codes[0])
+		check_saves(clerk, base.path_join(str(clerk)))
+		if failed:
+			break
+		field.close()
 	print("SAVE AUDIO ", checks, " checks, ", failed, " failures")
 	app.queue_free()
 	await process_frame

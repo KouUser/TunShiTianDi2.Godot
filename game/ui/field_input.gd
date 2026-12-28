@@ -74,6 +74,9 @@ static func keyboard(field, key: int, repeated: bool) -> void:
 	# 三个存档逐行上下走，越过首尾行自动换页。左右不改变档位。
 	if page.id == "slots" and key in HORIZONTAL:
 		return
+	if page.extra.has("sale") and key in HORIZONTAL:
+		field.packs.change_sale_count(1 if key in [KEY_D, KEY_RIGHT] else -1, repeated)
+		return
 	if field.pages[0].id == "market" and page.id in ["offers", "packs", "members"] and key in HORIZONTAL:
 		if not repeated:
 			field.market_tab(1 - field.pages[0].pos)
