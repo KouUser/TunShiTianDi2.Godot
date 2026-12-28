@@ -65,88 +65,10 @@ jobs:
           godot --version
           ls -la "$HOME/Library/Application Support/Godot/export_templates/4.8.stable/ios.zip"
 
-      # ---------- 2. 仅导出 Xcode 工程（无需 Apple 账号 / 证书 / 描述文件） ----------
-      - name: Generate Xcode project via Godot
+      # ---------- 2~3. 导出 Xcode 工程并构建未签名 IPA（与本地脚本共用逻辑） ----------
+      - name: Build unsigned IPA
         shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p build/ios_xcode
-
-          python3 - <<'PY'
-          import re
-          from pathlib import Path
-          p = Path("export_presets.cfg")
-          t = p.read_text(encoding="utf-8")
-          # Godot 强制校验 10 位 Team ID；占位即可，xcodebuild 阶段会清空
-          for key, val in [
-              ("application/export_project_only", "true"),
-              ("application/app_store_team_id", '"AAAAAAAAAA"'),
-              ("application/code_sign_identity_release", '""'),
-              ("application/code_sign_identity_debug", '""'),
-              ("application/provisioning_profile_uuid_release", '""'),
-              ("application/provisioning_profile_uuid_debug", '""'),
-              ("application/provisioning_profile_specifier_release", '""'),
-              ("application/provisioning_profile_specifier_debug", '""'),
-              ("application/export_method_release", "0"),
-              ("application/export_method_debug", "1"),
-              ("application/bundle_identifier", '"com.quantumlinks.tunshitiandi2"'),
-          ]:
-              pattern = re.compile(r'^(' + re.escape(key) + r'=).*$', re.M)
-              assert pattern.search(t), f"缺少选项: {key}"
-              t = pattern.sub(lambda m: m.group(1) + val, t, count=1)
-          p.write_text(t, encoding="utf-8")
-          PY
-
-          godot --headless --path . --export-release "iOS 1.0.1" build/ios_xcode/TunShiTianDi2.ipa
-
-          echo "=== 生成的 Xcode 工程 ==="
-          ls -la build/ios_xcode/ | head -30
-
-      # ---------- 3. 用 xcodebuild 无签名归档并打 IPA ----------
-      - name: Build unsigned IPA with xcodebuild
-        shell: bash
-        run: |
-          set -euo pipefail
-          XCODE_DIR="build/ios_xcode"
-          PROJECT="$XCODE_DIR/TunShiTianDi2.xcodeproj"
-          ARCHIVE="$XCODE_DIR/TunShiTianDi2.xcarchive"
-          EXPORT_DIR="build/release_export/ios"
-          mkdir -p "$EXPORT_DIR"
-
-          xcodebuild archive \
-            -project "$PROJECT" \
-            -scheme TunShiTianDi2 \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination "generic/platform=iOS" \
-            -archivePath "$ARCHIVE" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGN_ENTITLEMENTS="" \
-            DEVELOPMENT_TEAM="" \
-            PROVISIONING_PROFILE="" \
-            PROVISIONING_PROFILE_SPECIFIER="" \
-            ONLY_ACTIVE_ARCH=NO
-
-          APP_PATH="$ARCHIVE/Products/Applications/TunShiTianDi2.app"
-          test -d "$APP_PATH"
-          test -f "$APP_PATH/TunShiTianDi2"
-
-          # 移除签名残留，保证未签名
-          rm -rf "$APP_PATH/_CodeSignature" "$APP_PATH/CodeResources"
-          find "$APP_PATH/Frameworks" -name "_CodeSignature" -type d -exec rm -rf {} + 2>/dev/null || true
-
-          mkdir -p "$EXPORT_DIR/Payload"
-          cp -R "$APP_PATH" "$EXPORT_DIR/Payload/"
-          (
-            cd "$EXPORT_DIR"
-            zip -qry "$EXPORT_DIR/TunShiTianDi2-unsigned.ipa" Payload
-          )
-          rm -rf "$EXPORT_DIR/Payload"
-
-          echo "=== 未签名 IPA ==="
-          ls -lh "$EXPORT_DIR/TunShiTianDi2-unsigned.ipa"
+        run: bash tools/build_ios_unsigned.sh
 
       # ---------- 4. 校验并上传 ----------
       - name: Verify IPA
