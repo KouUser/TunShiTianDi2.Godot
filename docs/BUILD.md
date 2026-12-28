@@ -70,24 +70,18 @@ python tools/build_windows.py --godot godot
 
 签名材料保存在当前用户的 `.android/TunShiTianDi2/` 中，口令由 Windows DPAPI 保护。请单独安全备份密钥，确保有可恢复的口令。不要将密钥或解密后的口令提交到仓库。自行构建的 APK 使用自己的签名，不能直接覆盖安装其他签名的同包名应用。
 
-## iOS（GitHub Actions）
+## iOS（GitHub Actions，未签名 IPA）
 
-iOS 导出必须在 macOS + Xcode 上完成。仓库提供 `.github/workflows/ios.yml`，在 `macos-15` 上自动安装 Godot 4.8 stable 和导出模板，导入签名证书与描述文件，调用 `godot --headless --export-release "iOS 1.0.1"` 生成并校验 IPA，最后上传为 Actions Artifact；推送 `v*` 标签时还会附加到对应 Release。
+iOS 导出必须在 macOS + Xcode 上完成。仓库提供 `.github/workflows/ios.yml`，**仅手动触发**（Actions → Build iOS IPA (Unsigned) → Run workflow），推送代码或标签不会自动构建，也不需要 Apple 开发者账号、证书或描述文件。
 
-在工程 **Settings → Secrets and variables → Actions** 中配置以下 Secret（均在仓库级别，值不要提交到代码）：
+工作流在 `macos-15` 上自动安装 Godot 4.8 stable 与导出模板，先用 Godot 导出 Xcode 工程（`application/export_project_only=true`），再以 `CODE_SIGNING_ALLOWED=NO` 调用 `xcodebuild archive`，把 `.app` 直接打包为 `TunShiTianDi2-unsigned.ipa`，校验并生成 `.sha256`，最后上传为 Actions Artifact（保留 30 天）。
 
-| Secret | 必填 | 说明 |
-| --- | --- | --- |
-| `IOS_P12_BASE64` | 是 | Apple 开发者证书 `.p12` 的 Base64 文本（可用 `base64 -i certificate.p12 \| tr -d '\n'` 生成） |
-| `IOS_P12_PASSWORD` | 是 | `.p12` 导出密码 |
-| `IOS_MOBILEPROVISION_BASE64` | 是 | 对应 Bundle ID 的 `.mobileprovision` Base64 文本 |
-| `IOS_TEAM_ID` | 是 | 10 位 Apple Team ID，例如 `ABCDE12XYZ`，不是团队显示名 |
-| `IOS_SIGNING_IDENTITY` | 否 | 手动签名身份，如 `Apple Distribution: Your Name (ABCDE12XYZ)`；留空则按导出方式使用默认身份 |
-| `IOS_EXPORT_METHOD` | 否 | `0` App Store（默认）、`1` Development、`2` Ad-Hoc、`3` Enterprise |
-| `IOS_BUNDLE_ID` | 否 | 默认 `com.quantumlinks.tunshitiandi2`，需与描述文件一致 |
-| `IOS_KEYCHAIN_PASSWORD` | 否 | 临时钥匙串口令，不设置时使用默认值 |
+未签名 IPA 无法直接安装到未越狱的 iOS 设备，可用于检查包内容、资源完整性，或在本地用自有证书重签名后侧载：
 
-证书、描述文件与 Bundle ID 必须匹配（Ad-Hoc 分发还需描述文件包含目标设备 UDID）。如需切换导出方式，可在 **Actions → Build iOS IPA → Run workflow** 中选择。若要发布到 App Store，描述文件请使用 App Store 类型并设置 `IOS_EXPORT_METHOD=0`。
+```sh
+codesign -f -s "Apple Development: Your Name (TEAMID)" Payload/TunShiTianDi2.app
+zip -qry TunShiTianDi2-signed.ipa Payload
+```
 
 ## 文件校验
 
