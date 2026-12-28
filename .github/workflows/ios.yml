@@ -28,7 +28,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.local/bin" "$HOME/.local/share/godot/export_templates/4.8.stable"
+          mkdir -p "$HOME/.local/bin" "$HOME/Library/Application Support/Godot/export_templates/4.8.stable"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
           curl -fsSL -o /tmp/godot.zip \
@@ -41,11 +41,11 @@ jobs:
           curl -fsSL -o /tmp/templates.tpz \
             "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
           unzip -q /tmp/templates.tpz -d /tmp/templates
-          cp -R /tmp/templates/templates/* "$HOME/.local/share/godot/export_templates/4.8.stable/"
+          cp -R /tmp/templates/templates/* "$HOME/Library/Application Support/Godot/export_templates/4.8.stable/"
           rm -rf /tmp/templates /tmp/templates.tpz
 
           godot --version
-          ls -la "$HOME/.local/share/godot/export_templates/4.8.stable/ios.zip"
+          ls -la "$HOME/Library/Application Support/Godot/export_templates/4.8.stable/ios.zip"
 
       # ---------- 2. 仅导出 Xcode 工程（无需 Apple 账号 / 证书 / 描述文件） ----------
       - name: Generate Xcode project via Godot
