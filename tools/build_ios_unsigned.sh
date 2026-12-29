@@ -49,6 +49,8 @@ echo "==> 导出 Xcode 工程"
 
 echo "==> 无签名归档"
 ARCHIVE="$XCODE_DIR/$APP_NAME.xcarchive"
+BUILD_LOG="$XCODE_DIR/xcodebuild.log"
+set +e
 xcodebuild archive \
   -project "$XCODE_DIR/$APP_NAME.xcodeproj" \
   -scheme "$APP_NAME" \
@@ -63,7 +65,22 @@ xcodebuild archive \
   DEVELOPMENT_TEAM="" \
   PROVISIONING_PROFILE="" \
   PROVISIONING_PROFILE_SPECIFIER="" \
-  ONLY_ACTIVE_ARCH=NO
+  ONLY_ACTIVE_ARCH=NO 2>&1 | tee "$BUILD_LOG"
+XCODE_STATUS=${PIPESTATUS[0]}
+set -e
+if [[ "$XCODE_STATUS" -ne 0 ]]; then
+  echo "xcodebuild archive 失败，退出码 $XCODE_STATUS"
+  # 把关键错误行输出为 GitHub Actions 注解，方便在无日志下载权限时定位
+  {
+    grep -nE "error:|fatal error:|The following build commands failed|ARCHIVE FAILED|BUILD FAILED|Command .* failed with a nonzero exit code" "$BUILD_LOG" || true
+  } | head -n 20 | while IFS= read -r line; do
+    line="${line//$'\r'/}"
+    echo "::error::xcodebuild: ${line:0:800}"
+  done
+  echo "----- xcodebuild 日志末尾 -----"
+  tail -n 40 "$BUILD_LOG"
+  exit "$XCODE_STATUS"
+fi
 
 APP_PATH="$ARCHIVE/Products/Applications/$APP_NAME.app"
 test -d "$APP_PATH"

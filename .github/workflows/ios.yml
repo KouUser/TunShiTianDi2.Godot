@@ -34,9 +34,9 @@ jobs:
           lfs: true
 
       # ---------- 1. 安装 Godot 4.8 与导出模板（带缓存，减少下载耗时） ----------
-      - name: Cache Godot and export templates
+      - name: Restore Godot and export templates cache
         id: godot-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/godot-cache/Godot.app
@@ -76,10 +76,28 @@ jobs:
           godot --version
           ls -la "$HOME/Library/Application Support/Godot/export_templates/4.8.stable/ios.zip"
 
+      - name: Save Godot and export templates cache
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/godot-cache/Godot.app
+            ~/godot-cache/export_templates/4.8.stable
+          key: godot-${{ env.GODOT_VERSION }}-macos-x86_64-templates-v1
+
       # ---------- 2~3. 导出 Xcode 工程并构建未签名 IPA（与本地脚本共用逻辑） ----------
       - name: Build unsigned IPA
         shell: bash
         run: bash tools/build_ios_unsigned.sh
+
+      - name: Upload xcodebuild log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: build/ios_xcode/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       # ---------- 4. 校验并上传 ----------
       - name: Verify IPA
