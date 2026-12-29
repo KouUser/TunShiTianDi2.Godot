@@ -493,7 +493,7 @@ func _draw_battle_panel(view: BattleFrame, chosen: Dictionary, target: Dictionar
 			return
 		if (
 			(ui.on_front_line and combat.fixed == 29)
-			or (p.extra.has("ambush") and not combat.actor.is_empty())
+			or (p.extra.has("ambush") and not combat.actor.is_empty() and combat.tactic == 0)
 		):
 			return
 	if p.id in ["play", "result", "battle_text"]:
