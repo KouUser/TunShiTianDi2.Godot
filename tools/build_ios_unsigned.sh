@@ -9,8 +9,8 @@ cd "$ROOT"
 GODOT="${GODOT:-godot}"
 APP_NAME="TunShiTianDi2"
 PRESET="iOS 1.0.1"
-OUT_DIR="build/release_export/ios"
-XCODE_DIR="build/ios_xcode"
+OUT_DIR="$ROOT/build/release_export/ios"
+XCODE_DIR="$ROOT/build/ios_xcode"
 
 echo "==> 检查环境"
 command -v "$GODOT" >/dev/null || { echo "未找到 $GODOT，请设置 GODOT 环境变量"; exit 1; }
