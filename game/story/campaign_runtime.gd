@@ -625,7 +625,8 @@ func moored_port() -> int:
 	if n == 11 and f.get("xia_shore", false):
 		return 4
 	if n == 16 and f.get("fu_shore", false):
-		return 9
+		# 入蜀船已送达，涪水不能返航。落凤坡后援军会合，航线 17 才从这里发船。
+		return -1
 	if n == 17 and f.get("ba_shore", false):
 		return 10
 	return int(ferry.db.routes[str(n)].start)

@@ -79,20 +79,15 @@ func choose_officer(id: int):
 
 func verify_office(blocked: Array, required: Array):
 	var before: Array = f.s.order.duplicate()
-	office(1)
+	# 满员时“编入队伍”只提示人数上限。“查看部将”应列出所有可调回的人，顺序也要一致。
+	var expected: Array = f.s.reserve.filter(func(id): return id not in blocked)
+	office(0)
 	if f.current.get("id") == "members":
-		for id in blocked:
-			check(id not in f.current.extra.ids, "stationed %d" % id)
+		check(f.current.extra.ids == expected, "office roster " + str(expected))
 		f.close()
 	else:
-		check(
-			(
-				ui.mode == ui.Mode.TALK
-				and ui.words.text in [c.text_for("58"), c.text_for("5a"), c.text_for("457")]
-			),
-			"office join feedback"
-		)
-		pages()
+		check(expected.is_empty(), "missing reserve " + str(expected))
+		reply(c.text_for("58"))
 	for id in required:
 		office(2)
 		check(f.current.extra.ids == before, "complete column")
@@ -256,11 +251,153 @@ func formation_checks():
 	)
 
 
+func check_reserve(id: int):
+	var title: String = army.who(id)
+	office(0)
+	check(f.current.get("id") == "members" and f.current.extra.ids.count(id) == 1, title + " listed once")
+	f.close()
+	office(1)
+	reply(c.text_for("5a"))
+	office_change(9, false)
+	var order: Array = f.s.order.duplicate()
+	var saved: Dictionary = army.member(id).duplicate(true)
+	record(9)
+	check(f.s.order == order and f.s.reserve.count(id) == 1, title + " waits for recall after loading")
+	check(army.member(id) == saved, title + " keeps troops and gear in reserve")
+	office(1)
+	check(f.current.get("id") == "members" and f.current.extra.ids.count(id) == 1, title + " can be recalled")
+	f.close()
+
+
+func full_party_checks():
+	# 模拟汉中、鲁城招募时七个名额都已占满，军师仍在任。
+	for id in [4, 6, 5]:
+		var stage := Six.Step.WEI if id == 5 else Six.Step.BEIFA
+		setup_party(6, stage, [8, 11, 9, 12, 13, 69, 70])
+		office_change(70, true)
+		f.s.flags.north_done = true
+		if id == 5:
+			f.s.flags.lu_audience = true
+			f.s.flags.bo_done = true
+		appoint(8)
+		var before: Array = f.s.order.duplicate()
+		check(before.size() == Rules.limit(f.s), "full party before recruitment")
+		c.run(Six.guan_suo().back()[2] if id == 5 else Six.son_offer(id)[2])
+		pages()
+		check(f.s.order == before and f.s.advisor == 8, "full party keeps its officers " + str(id))
+		if failures:
+			return
+		check_reserve(id)
+		office_change(id, true)
+		record(9)
+		check(f.s.order.back() == id and id not in f.s.reserve, "recall once " + str(id))
+		verify_office([1, 2, 3], [id])
+	# $B1B3 招募庞统时已满员。等到 $B09F 正式入蜀，再从编成所调出。
+	setup_party(6, Six.Step.PANGTONG, [2, 3, 11, 9, 12, 13, 70])
+	office_change(70, true)
+	var original: Array = f.s.order.duplicate()
+	c.run([["join", 15], ["flag", "pang_done"], ["stage", Six.Step.XISHU]])
+	check(f.s.order == original and 15 in f.s.reserve, "Pang Tong waits before the expedition")
+	if failures:
+		return
+	check_reserve(15)
+	c.run([["shu_dispatch"]])
+	check(f.s.order == [15, 3] and 15 not in f.s.reserve, "dispatch Pang Tong from reserve")
+	verify_office([1, 2, 11], [15, 3])
+	# 兼容孔明留在天水期间已补满队伍的记录，两次交接都不能挤走现有队员。
+	setup_party(6, Six.Step.BEIFA, [11, 9, 12, 13, 69, 70, 16])
+	office_change(16, true)
+	f.s.flags.north_done = true
+	f.s.flags.mother_done = true
+	c.roster.join(8)
+	var guards: Array = f.s.order.duplicate()
+	c.run(Six.jiangwei_offer()[2])
+	pages()
+	check(f.s.order == guards and 18 in f.s.reserve, "Jiang Wei joins a full roster")
+	if failures:
+		return
+	verify_office([1, 8], [])
+	f.s.flags.done_100 = true
+	c.run([["jiang_stays"], ["return_from_tianshui"]])
+	check(f.s.order == guards and f.s.reserve.count(18) == 1 and 8 in f.s.reserve, "full handover")
+	if failures:
+		return
+	check_reserve(8)
+	office_change(8, true)
+	record(9)
+	check(f.s.order.back() == 8 and f.s.reserve.count(18) == 1, "recall Kongming first")
+
+
+func story_gear_checks():
+	setup_party(4, Four.Step.YIELD, [2, 3, 8])
+	army.bag(1).assign([[84, 3, false]])
+	army.loadout(1).assign([[8, 1, true]])
+	f.s.armory.clear()
+	c.set_stage(Four.Step.SEEK)
+	check(army.bag(1).is_empty() and army.loadout(1).is_empty(), "Liu Bei stays behind")
+	check(f.s.armory.has([84, 3, false]) and f.s.armory.has([8, 1, false]), "Liu Bei returns equipment")
+	c.roster.join(238)
+	army.bag(238).assign([[84, 6, false]])
+	c.set_stage(Four.Step.LAW)
+	c.roster.leave([238])
+	check(f.s.armory.has([84, 9, false]) and f.s.flags.left_gear["238"].is_empty(), "Lu Su returns supplies")
+	setup_party(6, Six.Step.SHU, [2, 3, 8, 9, 11, 15])
+	warp("00", 125, 168)
+	f.s.armory.assign([[84, 3, false]])
+	army.loadout(2).assign([[28, 1, true], [36, 1, true], [army.RED_HARE, 1, true, 4]])
+	army.bag(2).assign([[84, 9, false], [84, 2, false], [37, 1, false]])
+	army.loadout(3).assign([[18, 1, true], [36, 1, true]])
+	army.bag(3).assign([[84, 4, false]])
+	army.bag(9).assign([[84, 1, false]])
+	var other: Dictionary = army.member(9).duplicate(true)
+	c.roster.sync_story()
+	check(2 in f.s.reserve and army.RED_HARE in army.gear(2), "temporary Shu posting keeps gear")
+	f.s.flags.chapter_six = Six.Step.LUOFENG
+	f.s.flags.done_66 = true
+	army.bag(15).assign([[85, 2, false]])
+	c.roster.leave([15])
+	check(f.s.armory.has([85, 2, false]) and f.s.flags.left_gear["15"].is_empty(), "Luofeng returns supplies")
+	c.roster.fushui_relief()
+	c.set_stage(Six.Step.YAN)
+	check(army.worn(2, 0) == 28 and army.worn(3, 0) == 18, "relief keeps weapons")
+	c.set_stage(Six.Step.BEIFA)
+	check(army.bag(2).size() == 3 and army.bag(3).size() == 1, "keep bags until orders")
+	c.run([["flag", "north_done"]])
+	for id in [2, 3]:
+		check(id in f.s.reserve and army.loadout(id).is_empty() and army.bag(id).is_empty(), "clear post %d" % id)
+	for k in [28, 18, 37, army.RED_HARE]:
+		check(f.s.armory.has([k, 1, false]), "recover post item %d" % k)
+	check(f.s.armory.has([36, 2, false]) and f.s.armory.has([84, 18, false]), "merge both bags and armor")
+	check(army.member(9) == other, "unrelated officer untouched")
+	# 模拟旧档中两位已经留守，另有已退场武将的行囊仍封在原槽。
+	army.loadout(2).append([44, 1, true])
+	army.bag(3).append([84, 3, false])
+	f.s.flags.left_gear["15"] = [[85, 1, false]]
+	f.s.flags.left_gear["238"] = [[86, 1, false]]
+	record(9)
+	check(f.s.armory.has([44, 1, false]) and f.s.armory.has([84, 21, false]), "old reserve gear")
+	check(f.s.armory.has([85, 3, false]) and f.s.armory.has([86, 1, false]), "old detached gear")
+	var stock: Array = f.s.armory.duplicate(true)
+	c.roster.sync_story()
+	record(9)
+	c.roster.join(15)
+	check(army.bag(15).is_empty() and f.s.armory == stock, "no duplicate after reload or recruitment")
+	c.roster.join(4)
+	army.bag(4).append([84, 1, false])
+	f.s.flags.lu_dispatch = true
+	c.set_stage(Six.Step.WEI)
+	check(not army.bag(4).is_empty(), "Guan Xing retains gear until audience")
+	c.run([["flag", "lu_audience"]])
+	check(army.bag(4).is_empty() and f.s.armory.has([84, 22, false]), "Lu orders return gear")
+
+
 func flow():
 	c.new_game()
 	transfer_checks()
 	office_gear_checks()
+	story_gear_checks()
 	formation_checks()
+	full_party_checks()
 	if failures:
 		return
 	setup_party(3, c.Three.Step.BOWANG, [2, 3, 7, 9, 11, 12])
@@ -271,7 +408,7 @@ func flow():
 	check(f.s.order.size() == 7 and 8 in f.s.order and f.s.reserve.size() == 1, "promote required officer")
 	c.run([["flag", "sword_seal"]])
 	check(f.s.order == [8, 11] and not f.s.advisor, "Bowang ambush")
-	verify_office([1, 2, 3, 9, 12], [8, 11])
+	verify_office([1, 2, 3, 7, 9, 12], [8, 11])
 	warp("3F", 7, 7)
 	f.s.form = 3
 	appoint(11)
@@ -368,7 +505,7 @@ func flow():
 	f.s.form = 3
 	f.s.advisor = 8
 	c.roster.deploy_lu()
-	verify_office(original, Rules.LU)
+	verify_office(f.s.reserve, Rules.LU)
 	check(
 		(
 			front(40) == Rules.LU
@@ -468,13 +605,20 @@ func flow():
 		18 in f.s.reserve and not f.s.advisor and f.s.order.back() == 8,
 		"Tianshui handover without automatic appointment"
 	)
+	check_reserve(18)
+	if failures:
+		return
 	appoint(8)
 	check(f.s.advisor == 8 and 8 not in front(112), "manual appointment after handover")
 	c.set_stage(Six.Step.WEI)
 	c.run([["join", 5]])
 	check(4 in f.s.reserve and 5 in f.s.order, "Guan Suo replaces Guan Xing")
-	verify_office([1, 2, 3, 4, 7, 18], [5, 6, 8])
+	verify_office([1, 2, 3, 4, 7], [5, 6, 8])
 	record(9)
+	office_change(18, true)
+	check(f.s.order.back() == 18 and 18 not in f.s.reserve and f.s.advisor == 8, "recall Jiang Wei after Jieting")
+	record(9)
+	verify_office([1, 2, 3, 4, 7], [5, 6, 8, 18])
 	for id in f.s.order:
 		army.member(id).hp = 0
 	army.member(f.s.order.back()).hp = 1
