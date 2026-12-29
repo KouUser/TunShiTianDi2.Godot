@@ -15,6 +15,7 @@ const Names = preload("res://game/state/officer_names.gd")
 const EnemyAI = preload("res://game/battle/enemy_ai.gd")
 const JPCommands = preload("res://game/battle/jp_commands.gd")
 const FCRandom = preload("res://game/battle/fc_random.gd")
+const Regions = preload("res://game/wu/wu_regions.gd")
 const Patrol = preload("res://game/battle/field_patrol.gd")
 const Progress = preload("res://game/story/story_progress.gd")
 const RANDOM_ENCOUNTER := -1
@@ -96,7 +97,7 @@ func encounter(party: Army, host) -> bool:
 	# $630F.7 洛阳终幕住宿后至觐见期间停止随机遇敌。
 	if s.flags.get("luoyang_rest", false) and not s.flags.get("end_done", false):
 		return false
-	var tile: int = host.grid.get_pixelv(Vector2i(host.pos / 16)).g8
+	var tile: int = host.tile_flag(Vector2i(host.pos / 16))
 	var site: int = host.maps[host.index].source
 	var limit := Patrol.threshold(party.db.rules, site, tile, s.steps)
 	return limit > 0 and Patrol.hit(limit, party.rng.randi())
@@ -116,6 +117,8 @@ func soldier_chapter(slot_index: int) -> int:
 
 
 func patrol() -> Array:
+	if patrol_area.has("region"):
+		return Regions.patrol(army.db, patrol_area.region, army.rng.randi())
 	return Patrol.choose(
 		army.db,
 		combat_chapter(),
@@ -172,9 +175,11 @@ func start(party: Army, group: int, land: int, area: Dictionary = {}, wave: Dict
 	if wave.has("siege"):
 		city_siege = true
 		terrain = CITY_TERRAIN
+	# 殿内禁军和有准备的伏兵也有防守倍率，不改变其实际地形或攻城演出。
+	if wave.has("siege") or wave.has("defense"):
 		rules = rules.duplicate()
 		rules.siege = rules.siege.duplicate()
-		rules.siege[group] = rules.siege[wave.siege]
+		rules.siege[group] = rules.siege[wave.siege if city_siege else wave.defense]
 	if wave.has("fire"):
 		scripted_fire = wave.fire
 		field_fire = true
@@ -272,6 +277,11 @@ func _deploy_enemies(group: int, roster: Array) -> void:
 		var enemy := unit(id, 1, sides[1].size())
 		if entry is Dictionary:
 			enemy.merge(entry, true)
+			# 剧情武将可以借用动作，武器、防具与宝物仍按本人实际配备结算。
+			if entry.has("gear"):
+				enemy.weaponId = enemy.gear[0]
+				enemy.weapon = army.item(enemy.weaponId).type
+				enemy.merge(army.equipped_stats(enemy, enemy.gear), true)
 		# 保留原战位顺序，追击战按槽位交接残兵。古城 16 号事件由地图对白处理。
 		sides[1].append(enemy)
 		# $28:970C 清空五个敌军谋略槽。神将、追击、樊城、诱敌和赵范伏击皆如此。
@@ -654,7 +664,7 @@ func hit_count(attacker: Dictionary) -> int:
 		return 2
 	if not attacker.side and attacker.weaponId in [0x3b, 0x3d]:
 		return 2
-	if army.officer(attacker.id).weapon == 4 and (attacker.side or attacker.weaponId):
+	if attacker.get("weapon", army.officer(attacker.id).weapon) == 4 and (attacker.side or attacker.weaponId):
 		return 2
 	return 1
 
@@ -1222,11 +1232,11 @@ func round_fire() -> bool:
 		cue = 0x30
 		large_fire = true  # $A009 固定取 2 号大火，王植和刘巴也一样。
 		# $9FE0 已经递增 $7D。$A37A 规定受击方，$A464 以智力 255 逐人取数。
-		var defense: Dictionary = buffs[1 - last_action_side]
-		var loss := tactical_damage(
-			k, 255, rand(16), buffs[last_action_side].form, defense.form, 1, defense.has(31)
-		)
-		set_hp(target, target.hp - final_loss(last_action_side, loss - 1, true), true)
+		# 夷陵的火是陆逊放的。即使最后行动的是我方，也应按我方的减策和阵法结算。
+		var source := 1 - side if scripted_fire >= 0 else last_action_side
+		var defense: Dictionary = buffs[1 - source]
+		var loss := tactical_damage(k, 255, rand(16), buffs[source].form, defense.form, 1, defense.has(31))
+		set_hp(target, target.hp - final_loss(source, loss - 1, true), true)
 		message = "%s 损失 %d 兵" % [victim.title, -changes[side * 5 + victim.slot]]
 		_check_defeat()
 		return true
@@ -1633,8 +1643,9 @@ func _late_drop_weight() -> int:
 	return 6 if sides[1][0].id < 251 else 1
 
 
-func _drop_table(id: int) -> Array:
-	return rules.drops[army.officer(id).loot]
+func _drop_table(unit: Dictionary) -> Array:
+	# 普通图鉴和预览只提供武将编号，战役与地方巡兵以实际出场队伍为准。
+	return rules.drops[unit.loot if unit.has("loot") else army.officer(unit.id).loot]
 
 
 class EnemyDrops:
@@ -1672,7 +1683,7 @@ func preview_drops() -> DropPreview:
 	preview.late_rate = multiplier * _late_drop_weight() / float(DROP_RANGE)
 	var reach := 1.
 	for u in sides[1]:
-		var table := _drop_table(u.id)
+		var table := _drop_table(u)
 		var drops := EnemyDrops.new()
 		var hit_rate := 0.
 		var lower := 0
@@ -1711,7 +1722,7 @@ func _roll_drop_item() -> int:
 		var slot := 0
 		while roll >= rules.dropLimit[slot]:
 			slot += 1
-		var item: int = _drop_table(u.id)[slot]
+		var item: int = _drop_table(u)[slot]
 		if item:
 			return item
 	# 整队原表落空后才用队首未命中的区间，不多取随机数，也不挤掉后排战利品。

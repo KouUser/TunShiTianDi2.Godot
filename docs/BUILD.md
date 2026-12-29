@@ -18,7 +18,6 @@ godot --headless --path . --script res://tools/check_march_assist.gd
 godot --headless --path . --script res://tools/check_battle_drops.gd
 godot --headless --path . --script res://tools/check_time_rift.gd -- --all-rosters
 godot --headless --path . --script res://tools/check_time_rift.gd -- --hant
-godot --headless --path . --script res://tools/check_wu_campaign.gd
 ```
 
 无限信检查会从郑玄的信开始验证原件交接、各处回信、拒绝后重邀、队伍名额与存读档。`--all-rosters` 另测柴桑三人依次入队和其他十一人分别取舍的 8,192 种组合。`--hant` 用繁体界面复查。第四、五、六章脚本可加 `-- --rift` 验证相关主线分支。
@@ -34,6 +33,29 @@ godot --headless --path . --script res://tools/battle/check_battle_modifiers.gd
 ```
 
 `tools/fixtures/` 里有战斗、阵法、行军和训练的输入与预期结果，打包时不带进游戏。部分逐帧对照脚本还会读本地的 `build/fc2-run/` 记录。仓库不附这些外部记录，运行游戏和上面的检查都用不到它们。
+
+## 平魏后自由行军
+
+在独立用户目录下运行以下检查。它们会建立测试队伍和临时记录，无需个人存档。
+
+```sh
+godot --headless --path . --script res://tools/check_wu_campaign.gd
+godot --headless --path . --script res://tools/story/check_wu_crossing.gd
+godot --headless --path . --script res://tools/story/check_wu_office.gd
+godot --headless --path . --script res://tools/world/check_wu_world.gd
+godot --headless --path . --script res://tools/world/check_wu_passes.gd
+godot --headless --path . --script res://tools/world/check_wu_towns.gd
+godot --headless --path . --script res://tools/story/check_wu_patrol.gd
+godot --headless --path . --script res://tools/story/check_wu_yiling.gd
+godot --headless --path . --script res://tools/story/check_wu_shiting.gd
+godot --headless --path . --script res://tools/story/check_wu_departures.gd
+godot --headless --path . --script res://tools/story/check_wu_trial.gd
+godot --headless --path . --script res://tools/story/check_wu_quests.gd
+godot --headless --path . --script res://tools/story/check_wu_gifts.gd
+godot --headless --path . --script res://tools/battle/check_wu_battles.gd
+```
+
+路线检查会实际走格、对话、布置战斗和读写存档，部分战斗指定胜负以覆盖后续事件。要检查真实回合的出招、伤害与战果，运行 `check_wu_battles.gd`。用已有主线流程测试档复查时，可在命令末尾加 `-- --story-record`，脚本会读取测试用户目录下的 `isolated_playthrough1/07.sav`。
 
 ## 掌机画面检查
 

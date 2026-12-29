@@ -92,9 +92,6 @@ func render(control):
 			text(x + 20, y + 35, 54, "金", 27, DIM)
 			text(x + 74, y + 35, 131, p.extra.cash, 27, WHITE, 2)
 		return
-	if p.id.begins_with("wu_"):
-		ui.ui.wu.menu.draw(self, p)
-		return
 	if p.extra.has("greeting"):
 		# 与训练所、客栈共用对白锚点。四项菜单多留一行，底边仍与对白齐平。
 		var bounds: Rect2 = ui.ui.box.choice_bounds(227.)
@@ -239,6 +236,8 @@ const Progress = preload("res://game/story/story_progress.gd")
 
 
 func chapter_label(state: Dictionary) -> String:
+	if state.flags.has("wu"):
+		return "平定江东" if state.flags.wu.has("06") else "东征"
 	var n: int = clampi(state.chapter, 1, 6) - 1
 	if n == 0 and not state.flags.has(Progress.STAGES[n]):
 		return "自由探索"
@@ -250,6 +249,8 @@ func chapter_number(chapter: int) -> String:
 
 
 func stage_name(state: Dictionary) -> String:
+	if state.flags.has("wu"):
+		return ""
 	# 每份存档独立读取本章阶段。只显示地名，不把将来发生的事写进菜单。
 	var book = ui.ui.campaign
 	var lists: Array = [
@@ -290,10 +291,7 @@ func overview():
 			order_column(130, "待选", p.extra.waiting, true)
 		order_column(541, "已排", placed, false)
 		return
-	if p.id == "root" and ui.ui.wu.active:
-		text(543, 144, 397, ui.ui.wu.area_title(), 26, GOLD, 2)
-		text(515, 208, 425, ui.ui.wu.objective(), 24, DIM, 2)
-	elif p.id == "root":
+	if p.id == "root":
 		text(548, 144, 392, chapter_label(s) + " · " + ui.host.maps[ui.host.index].name, 26, GOLD, 2)
 		# 仅显示已有线索中的地点，避免把结局、未加入角色或隐藏物品写在菜单里。
 		var clue: String = ui.ui.campaign.goal()
@@ -365,14 +363,12 @@ func _handheld_overview() -> void:
 	elif p.id == "members":
 		text(x + 333, 91, width - 361, p.title, 30, GOLD, 2)
 	else:
-		var chapter: String = ui.ui.wu.area_title() if ui.ui.wu.active else chapter_label(s)
-		var clue: String = ui.ui.wu.objective() if ui.ui.wu.active else ui.ui.campaign.goal()
-		if not ui.ui.wu.active:
-			chapter += " · " + ui.host.maps[ui.host.index].name
-			clue = clue.get_slice(" · ", 0) if clue.contains(" · ") or s.chapter == 1 else ""
+		var chapter: String = chapter_label(s) + " · " + ui.host.maps[ui.host.index].name
+		var clue: String = ui.ui.campaign.goal()
+		clue = clue.get_slice(" · ", 0) if clue.contains(" · ") or s.chapter == 1 else ""
 		text(x + 333, 61, width - 360, chapter, 27, GOLD, 2)
 		if not clue.is_empty():
-			text(x + 333, 120, width - 360, clue if ui.ui.wu.active else "线索　" + clue, 25, DIM, 2)
+			text(x + 333, 120, width - 360, "线索　" + clue, 25, DIM, 2)
 	var side_space := ceili((width + 36.) * .132) - 18 if ui.ui.touch.visible else 0
 	var commands_x := right - 174 - side_space
 	var rows: Array = ui.pages[0].rows
@@ -457,7 +453,7 @@ func enemy_book() -> void:
 	_draw_book_stats(unit)
 	_draw_book_skills(unit)
 	line(466, 594, 687)
-	var reply := "确认返回" if unit.has("wu_id") else "确认查看详情"
+	var reply := "确认查看详情"
 	text(466, 627, 687, ("上下选择　　左右翻页　　" if total > 1 else "上下选择　　") + reply, 25, DIM, 1)
 
 
@@ -514,7 +510,7 @@ func _draw_book_header(unit: Dictionary) -> void:
 			text(774, 173, 379, unit.level, 26, WHITE, 2)
 	elif unit.has("wu_id"):
 		text(644, 173, 128, "兵器", 24, DIM)
-		text(774, 173, 379, unit.weapon, 26, WHITE, 2)
+		text(774, 173, 379, army.item(unit.gear[0]).name, 26, WHITE, 2)
 	else:
 		text(913, 119, 240, "战胜 %d 次" % unit.wins, 26, DIM, 2)
 		text(644, 173, 128, "最近战胜", 24, DIM)
@@ -618,7 +614,8 @@ func detail(id: int, unit := {}):
 	var height: float = ui.get_viewport_rect().size.y / ui.get_global_transform().get_scale().y
 	row_spacing = clampf(height / 720., 1., 1.5)
 	var enemy: bool = not unit.is_empty() and unit.side == 1
-	var raw: Dictionary = unit if unit.has("wu_id") else army.officer(id)
+	# 地方巡兵与东征将领沿用原动作，兵器类别和计策以出战时的配置为准。
+	var raw: Dictionary = unit if enemy and unit.has("enemyMagic") and unit.has("weapon") else army.officer(id)
 	var stats: Dictionary = army.stats(id) if unit.is_empty() else unit
 	var hp: int = unit.hp if not unit.is_empty() else army.member(id).hp
 	var maximum: int = unit.max_hp if not unit.is_empty() else army.maximum(id)
@@ -633,7 +630,7 @@ func detail(id: int, unit := {}):
 	var subtitle: String = "敌军" if enemy else "历练 %d" % s.level
 	var collected: bool = p.id == "enemy_detail"
 	if collected:
-		subtitle = chapter_number(unit.chapter) if enemy else "历练 %d" % unit.level
+		subtitle = "东征" if unit.has("wu_id") else (chapter_number(unit.chapter) if enemy else "历练 %d" % unit.level)
 	elif enemy and p.id == "inspect":
 		subtitle = "敌军 %d/%d" % [p.pos + 1, p.rows.size()]
 	text(261, 169, 124, subtitle, 26, WHITE, 1)

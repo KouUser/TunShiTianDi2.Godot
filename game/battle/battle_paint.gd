@@ -791,7 +791,7 @@ func narration(b):
 		_report_rows = body.split("　", false, -1 if b.story_page else 2)
 	var lines := _report_rows
 	var shift := 0.
-	if result and b.ended == "win" and p.extra.get("code") != 0x3b and not b.sides[1][0].has("wu_id"):
+	if result and b.ended == "win" and p.extra.get("code") != 0x3b:
 		var left := maxi(109, ceili(ui.ui.battlefield.inset) + 14)
 		shift = maxf(0., left + 228. + 12. - 392.)
 		frame(left, DOCK_Y, 228, 138)

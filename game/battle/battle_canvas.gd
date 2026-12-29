@@ -271,7 +271,7 @@ func update_scene(b, clock: float, opening: bool, action_t: float):
 	# 只管显示时机，首轮下令前实战的火计标志已经就绪。
 	if scenario in ["01", "04"]:
 		var cue := 2 if scenario == "01" else 1
-		burning_now = not opening or b.scenery_page.get("index", -1) >= cue
+		burning_now = (scenario == "04" or b.field_fire) and (not opening or b.scenery_page.get("index", -1) >= cue)
 		if b.done and b.ended == "win":
 			burning_now = false
 	update_field_fire(burning_now, clock, b.fixed == 0x17, b.rain_summoned)
