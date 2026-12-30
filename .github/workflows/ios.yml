@@ -4,18 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: "macOS runner 标签（Godot 4.8 模板需要 Xcode 26 / iOS 26 SDK；-large/-xlarge 是更大规格、独立队列，抢到概率更高）"
+        description: "macOS runner 标签（均需 Xcode 26 / iOS 26 SDK；免费账户仅限标准标签）"
         required: false
-        default: "macos-26-xlarge"
+        default: "macos-26"
         type: choice
         options:
-          - macos-26-xlarge
           - macos-26
-          - xcode-27-xlarge
           - xcode-27
-          - macos-26-large
           - macos-26-intel
-          - macos-latest-large
           - macos-latest
 
 permissions:
@@ -28,7 +24,7 @@ env:
 jobs:
   ios:
     name: Export unsigned iOS IPA
-    runs-on: ${{ inputs.runner || 'macos-26-xlarge' }}
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 90
 
     steps:
