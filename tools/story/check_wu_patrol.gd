@@ -20,14 +20,23 @@ func run():
 	var b = field.fight
 	var regions_seen := {}
 	for label in ["洛阳孟津", "青州", "徐州", "成都", "陈仓", "夷陵", "武陵", "邪马台", "柴桑"]:
-		pilot(label)
-		if label == "柴桑":
-			go(309, 214, false, true)
-			step(Vector2.RIGHT)
-		elif label != "洛阳孟津":
-			step(host.facing[0])
+		# 地方兵表逐点取样，实际航程在 crossing 和各条剧情的逐格输入中验证。
+		var berth: Vector2i = wu.voyage.REED_PORT if label == "柴桑" else wu.voyage.HARBORS[label]
+		place_world(berth, label == "邪马台", true)
+		if label != "洛阳孟津":
+			for delta in STEPS:
+				if wu.voyage.at_dock(berth + delta, berth):
+					step(Vector2(delta))
+					break
+			check(not ui.campaign.ferry.canal.riding, "靠岸 " + label)
 		var state = field.s.duplicate(true)
 		field._deploy_local(-1)
+		# 旧将可领队。逐一确认使用野战规则，再抽当地原有的无将巡逻队核对兵种表。
+		for attempt in 32:
+			if not b.sides[1][0].has("former_chapter"):
+				break
+			check(b.enemy_squad == null and b.sides[1][0].max_hp >= 7600, "旧将的地方编队")
+			field._deploy_local(-1)
 		var region: int = b.patrol_area.region
 		regions_seen[region] = true
 		var row: Array = Regions.PATROLS[region][0]
@@ -75,12 +84,15 @@ func run():
 	check(page() == "battle" and b.patrol_area.region == field.Regions.SEA and b.terrain == 3, "海上遇敌")
 	if page() == "battle":
 		check_names("海上遇敌")
+		check(ui.battlefield.deck.visible and not b.field_fire and not ui.battlefield.scenario, "船战只用赤壁甲板")
 		for u in b.sides[1]:
 			b.set_hp(u, 0)
 		b._check_defeat()
 		field.settle()
 		preload("res://tools/support/result_pages.gd").read_all(field, press, check)
 		drain()
+	while page() == "confirm" and "招降" in field.current.title:
+		select("否")
 	check(host.bgm.current_track == host.bgm.SHIP, "战后恢复船曲")
 	check(ui.campaign.ferry.canal.riding and not ui.busy() and not wu.wave, "aboard")
 	reload_here()

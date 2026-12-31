@@ -20,8 +20,8 @@ func settle_group(group: int, outcome := "win", wipe := true):
 func home_book():
 	ui.home()
 	var title = ui.title_screen
-	check(title.rows.has("图鉴") and not title.rows.has("武将介绍"), "collection stays on title")
-	title.cursor = title.rows.find("图鉴")
+	check(title.rows.has("武将图鉴") and not title.rows.has("武将介绍"), "collection stays on title")
+	title.cursor = title.rows.find("武将图鉴")
 	key(KEY_Z)
 	check(
 		ui.mode == ui.Mode.COMMAND and field.home_load and field.current.id == "enemy_book",
@@ -41,7 +41,7 @@ func run():
 	await snap("empty")
 	key(KEY_X)
 	check(
-		ui.mode == ui.Mode.MENU and ui.title_screen.rows[ui.title_screen.cursor] == "图鉴",
+		ui.mode == ui.Mode.MENU and ui.title_screen.rows[ui.title_screen.cursor] == "武将图鉴",
 		"return to title cursor"
 	)
 	await snap("title")
@@ -51,7 +51,7 @@ func run():
 	field.remember = false
 	check(field.records.write(1), "old slot")
 	key(KEY_X)
-	check("图鉴" not in field.current.rows, "no field collection")
+	check("武将图鉴" not in field.current.rows, "no field collection")
 	await snap("menu")
 	key(KEY_X)
 	ui.home()
@@ -60,7 +60,7 @@ func run():
 	check(
 		(
 			field.current.id == "enemy_book"
-			and field.current.title == "图鉴"
+			and field.current.title == "武将图鉴"
 			and field.current.extra.positions == [0, 1, 2]
 		),
 		"starting team"
@@ -164,6 +164,12 @@ func run():
 	key(KEY_Z)
 	check(field.current.id == "enemy_detail", "details")
 	await snap("details")
+	key(KEY_Z)
+	check(field.current.id == "enemy_detail" and field.current.extra.art_page == 1, "next look")
+	key(KEY_Z)
+	check(field.current.extra.art_page == 2, "show skills after both Guan Yu looks")
+	key(KEY_Z)
+	check(field.current.extra.art_page == 0, "back to action frames")
 	key(KEY_RIGHT)
 	key(KEY_X)
 	check(field.current.id == "enemy_book" and field.current.pos == 2, "remember selection")
@@ -234,6 +240,19 @@ func run():
 	check(complete.filter(func(u): return u.side == 0).size() == 44, "all allies")
 	check(complete.filter(func(u): return u.has("defeated")).size() == 16, "merged victories")
 	check(complete.map(func(u): return party.who(u.id)).count("黄忠") == 1, "Huang Zhong one slot")
+	var gallery := preload("res://game/ui/book_gallery.gd")
+	var paired := 0
+	for officer in complete:
+		var drops: Dictionary = gallery.drops(party, officer)
+		if officer.side or officer.has("defeated"):
+			check(not drops.is_empty() and drops.size() <= 6, "enemy base drops")
+		else:
+			check(drops.is_empty(), "no dummy drops for a party-only entry")
+		var looks: Array = gallery.styles(officer)
+		check(looks.front().id == officer.id, "default appearance")
+		paired += looks.size() - 1
+	check(paired == 20 and gallery.ZOOM == 4, "distinct appearances and common scale")
+
 	home_book()
 	key(KEY_LEFT)
 	check(field.current.pos == 200, "last slot")

@@ -788,6 +788,8 @@ func launch():
 	army.rng.seed = opt_number("--seed=", 20261224)
 	for n in 2:
 		key(KEY_ENTER)
+	check(ui.title_screen.difficulty_cursor == 0, "difficulty")
+	key(KEY_ENTER)
 	preload("res://tools/support/dialogue_steps.gd").opening(ui)
 	check(c.code == "0D" and f.s.chapter == 1 and f.s.order == [1], "fresh game")
 	check(
@@ -2558,14 +2560,12 @@ func order_tactics(heal := true):
 		select(slot)
 	else:
 		select(4 if art <= 30 else 5)
-		for n in 6:
-			if stop:
-				return
-			var j: int = f.current.extra.spells.find(art)
-			if j >= 0:
-				select(j)
-				break
-			select(5)
+		if stop:
+			return
+		var j: int = f.current.extra.spells.find(art)
+		check(j >= 0, "known art " + str(art))
+		if j >= 0:
+			select(j)
 	if f.current.id == "target":
 		if art == 30:
 			which = 1 if b.fixed == 123 else (2 if b.fixed == 114 and wei_retry else 0)

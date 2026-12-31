@@ -130,6 +130,7 @@ func _initialize() -> void:
 		theme.default_font = chinese.system_font()
 	ink.setup_icons()
 	set_rows(Paths.has_saves(Paths.records()))
+	petals.hide()
 	_setup_input()
 	_warmup = load("res://game/rendering/field_warmup.gd").new()
 	add_child(_warmup)
@@ -150,7 +151,9 @@ func _setup_input() -> void:
 	)
 	touch = preload("res://game/ui/touch_controls.tscn").instantiate()
 	add_child(touch)
+	picker_controls = touch
 	touch.key_pressed.connect(_touch_key)
+	touch.setting_tapped.connect(_tap_difficulty)
 	touch.restore_requested.connect(_toggle_buttons)
 	_refresh_buttons()
 
@@ -160,9 +163,17 @@ func _refresh_buttons() -> void:
 	if _buttons:
 		var saved = _config.get_value("ui", "touch_style", TouchStyle.DISC)
 		style = TouchStyle.CROSS if saved == TouchStyle.CROSS else TouchStyle.DISC
-	var layout: int = touch.Layout.MENU if phase == Phase.PROLOGUE else touch.Layout.FIELD
+	var picking := phase == Phase.MENU and difficulty_cursor >= 0
+	var layout: int = touch.Layout.MENU if picking or phase == Phase.PROLOGUE else touch.Layout.FIELD
 	var custom: Dictionary = touch.Geometry.read(_config.get_value("ui", "touch_layout", {}))
 	touch.configure(style, _config.get_value("ui", "swap_touch_ab", false), layout, custom)
+	touch.read_menu(picking)
+
+
+func _tap_difficulty(point: Vector2):
+	if not _attached and phase == Phase.MENU and difficulty_tap(point):
+		_choose(Action.SELECT)
+		queue_redraw()
 
 
 func _toggle_buttons() -> void:
@@ -231,12 +242,22 @@ func _choose(action: Action) -> void:
 			sfx.play(Effects.CURSOR)
 		Action.BACK:
 			sfx.play(Effects.CURSOR)
+			if difficulty_cursor >= 0:
+				difficulty_cursor = -1
+				_refresh_buttons()
+				return
 			bgm.stop()
+			petals.hide()
 			phase = Phase.INTRO
 			art.start()
 		Action.SELECT:
 			sfx.play(Effects.CONFIRM)
 			if rows[cursor] == "开始游戏":
+				if difficulty_cursor < 0:
+					difficulty_cursor = Difficulty.read(_config)
+					_refresh_buttons()
+					return
+				petals.hide()
 				phase = Phase.PROLOGUE
 				opening = Prologue.new()
 				opening.start(self, _config.get_value("ui", "instant_text", false), _opening_finished)
@@ -257,6 +278,8 @@ func _opening_finished() -> void:
 func _show_menu() -> void:
 	_publisher = null
 	phase = Phase.MENU
+	petals.show()
+	petal_time = 0.
 	cursor = 0
 	ticks = 0.
 	art.hide()
@@ -291,6 +314,8 @@ func _process(dt: float) -> void:
 			_show_menu()
 		return
 	ticks += dt * 60.
+	if phase == Phase.MENU:
+		petal_time += dt
 	# 只有读完最后一页并播完转场，才可以在主场景就绪时直接进入大殿。
 	if phase == Phase.PROLOGUE and not _opening_done:
 		opening.advance(dt, DialogueHold.pressed(touch, _keys, _pad))
@@ -326,6 +351,8 @@ func _enter_game() -> void:
 	_warmup.follow(ui)
 	var menu = ui.title_screen
 	if phase == Phase.PROLOGUE:
+		# 启动页已经确认难度。主场景可能更早读过设置，交接时以本次选择为准。
+		ui.field.set_difficulty(difficulty_cursor)
 		ui.change(ui.Mode.PROLOGUE)
 		menu.opening = opening
 		opening.attach(menu, ui.box)
@@ -338,7 +365,10 @@ func _enter_game() -> void:
 		var selected: int = menu.rows.find(rows[cursor])
 		menu.cursor = maxi(0, selected)
 		menu.ticks = ticks
-		if selected >= 0:
+		menu.petal_time = petal_time
+		if difficulty_cursor >= 0:
+			menu.pick_difficulty(difficulty_cursor)
+		elif selected >= 0:
 			menu.apply_menu_action(_pending, false)
 	$CrtLayer.hide()
 	touch.hide()
@@ -347,15 +377,14 @@ func _enter_game() -> void:
 
 
 func _draw() -> void:
-	draw_rect(get_global_transform().affine_inverse() * get_viewport_rect(), Color.BLACK)
+	if phase != Phase.MENU:
+		draw_rect(get_global_transform().affine_inverse() * get_viewport_rect(), Color.BLACK)
 	if _publisher:
 		# 直接绘制日版完整的 256×240 帧，和题字共用整数倍率，只对整张图做淡入淡出。
 		var extent := _publisher.get_size() * art.scale
 		var rect := Rect2(((get_viewport_rect().size - extent) * .5).round(), extent)
 		var alpha := Fade.blackout(_publisher_ticks, 0., PUBLISHER_FULL, PUBLISHER_DIM, PUBLISHER_DARK)
-		draw_texture_rect(
-			_publisher, get_global_transform().affine_inverse() * rect, false, Color(1., 1., 1., alpha)
-		)
+		draw_texture_rect(_publisher, get_global_transform().affine_inverse() * rect, false, Color(1., 1., 1., alpha))
 	elif phase == Phase.MENU:
 		paint_menu(art, cursor, _pending in [Action.SELECT, Action.LOAD])
 
