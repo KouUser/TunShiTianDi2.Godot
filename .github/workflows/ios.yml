@@ -43,9 +43,12 @@ jobs:
           if [[ -n "${NEWEST}" ]]; then
             sudo xcode-select -s "${NEWEST}/Contents/Developer"
           fi
-          xcodebuild -version
-          xcodebuild -showsdks | grep -E "iphoneos" || true
-          XCODE_VER="$(xcodebuild -version | head -n 1 | awk '{print $2}')"
+          # 注意：Xcode 26 的 xcodebuild -version 若输出被 head 提前截断（broken pipe）
+          # 会崩溃（exit 134，NSFileHandleOperationException）。因此先完整读入变量再解析。
+          XCODE_FULL="$(xcodebuild -version 2>&1 || true)"
+          printf '%s\n' "${XCODE_FULL}"
+          XCODE_VER="$(printf '%s\n' "${XCODE_FULL}" | sed -n '1p' | awk '{print $2}')"
+          xcodebuild -showsdks 2>&1 | grep -E "iphoneos" || true
           XCODE_MAJOR="${XCODE_VER%%.*}"
           if [[ "${XCODE_MAJOR}" -lt 26 ]]; then
             echo "::error::当前 runner 的 Xcode ${XCODE_VER} 太旧，Godot 4.8 的 iOS 模板需要 Xcode 26+（iOS 26 SDK），请改用 macos-26 或 xcode-27"
