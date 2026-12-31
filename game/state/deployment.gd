@@ -10,6 +10,9 @@ const Tables = preload("res://game/story/field_tables.gd")
 static var office: Dictionary = Tables.data.office.merged({"capacity": 256}, true)
 static var entry: Dictionary = Tables.data.deployment
 static var fixed := PackedInt32Array(office.fixed)
+## GM「全部可离队」开关：由 dylib 的 gm_bridge 在运行时翻转。开启后 locked() 恒返回 false，
+## 解除所有固定/剧情武将的离队限制；must_march 因依赖 locked 也不会再强制召回。
+static var gm_allow_all_leave: bool = false
 const March = preload("res://game/state/march_effects.gd")
 const FRONT := 5
 const LADY := 0xfa
@@ -133,6 +136,9 @@ static func stationed(s: Dictionary, id: int) -> bool:
 
 
 static func locked(s: Dictionary, id: int) -> bool:
+	# GM「全部可离队」：直接放行所有离队（含固定武将与剧情保护武将）。
+	if gm_allow_all_leave:
+		return false
 	# $918A / $9285 禁止手动离队的武将，另含当前剧情的同行者。
 	if ambush(s) or s.flags.has("pursuit") or s.flags.has("vanguard") or s.flags.has("changban"):
 		return true
