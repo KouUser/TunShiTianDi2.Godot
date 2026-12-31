@@ -143,16 +143,16 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # ---------- 5. 把 IPA 与校验和附到 Release v1.0.1 ----------
+      # ---------- 5. 把 IPA 与校验和附到 Release v1.0.2 ----------
       # 注意：本仓库是上游 Quantum-Links 的 fork，fork 中 GITHUB_TOKEN 默认只读，
       # 即使 workflow 设置了 contents: write 也无法创建/更新 Release 附件。
       # 因此此步骤允许失败；若失败请改用个人访问 PAT（repo 权限）或手动上传。
-      - name: Attach unsigned IPA to Release v1.0.1
+      - name: Attach unsigned IPA to Release v1.0.2
         id: attach
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.1
+          tag_name: v1.0.2
           files: |
             build/release_export/ios/TunShiTianDi2-unsigned.ipa
             build/release_export/ios/TunShiTianDi2-unsigned.ipa.sha256
@@ -162,8 +162,8 @@ jobs:
         if: steps.attach.outcome == 'failure'
         shell: bash
         run: |
-          echo "⚠️ 自动附到 Release v1.0.1 失败（常见原因：fork 仓库的 GITHUB_TOKEN 只读）。"
+          echo "⚠️ 自动附到 Release v1.0.2 失败（常见原因：fork 仓库的 GITHUB_TOKEN 只读）。"
           echo "IPA 已上传为 Artifact「TunShiTianDi2-iOS-unsigned」，可直接下载后手动上传到 Release："
-          echo "  https://github.com/Quantum-Links/TunShiTianDi2.Godot/releases/tag/v1.0.1"
+          echo "  https://github.com/Quantum-Links/TunShiTianDi2.Godot/releases/tag/v1.0.2"
           echo "或提供带 repo 权限的 Personal Access Token 给本工作流即可自动附件。"
 
