@@ -227,16 +227,13 @@ func _draw():
 		paint.render(self)
 
 
-# 行军总览可以按 FC 宽度重排。仓库和图鉴等多列页面按内容宽度容纳，
-# 都在同一控件上绘制，不会改变同层对白框或行军镜头。
+# 只缩放居中当前页面，不改变同层对白框或行军镜头。
 func _fit_page() -> void:
 	var view := get_viewport_rect().size
 	var width: float = paint.page_width(self, view)
-	var bounds: Rect2 = paint.phone_area if paint.phone_area.has_area() else Rect2(Vector2.ZERO, view)
-	var ratio := minf(bounds.size.x / width, bounds.size.y / Layout.DESIGN.y)
+	var ratio := minf(view.x / width, view.y / Layout.DESIGN.y)
 	scale = Vector2.ONE * (ratio / ui.screen.scale.x)
-	var origin := bounds.position.round() + Layout.centered(bounds.size, ratio)
-	position = (origin - ui.screen.position) / ui.screen.scale
+	position = (Layout.centered(view, ratio) - ui.screen.position) / ui.screen.scale
 
 
 func cover_window(color: Color) -> void:

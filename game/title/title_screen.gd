@@ -19,7 +19,6 @@ func setup(front):
 	ui = front
 	host = ui.host
 	field = ui.field
-	picker_controls = ui.touch
 	ui.touch.setting_tapped.connect(_tap_difficulty)
 	size = ui.screen.size
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST

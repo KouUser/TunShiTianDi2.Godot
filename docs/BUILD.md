@@ -81,6 +81,8 @@ godot --headless --path . --script res://tools/battle/check_wu_battles.gd
 
 用图形窗口依次检查十组分辨率，覆盖 1∶1、4∶3、3∶2、16∶10 和 16∶9。脚本会核对行军和战斗人物原帧、对白、武将间距、满兵力条宽度，以及直接点选武将无效、用方向键和 A 键选将有效。加 `--output` 可保存原尺寸截图。
 
+行军菜单、设置和画面设置另加四组窗口尺寸，覆盖 16∶10 临界宽度、18∶9、20∶9 和 21∶9。脚本分别在显示和隐藏虚拟按键时，用 1280×720 的面板位置和尺寸核对所有窗口的居中与等比缩放。
+
 ```sh
 godot --path . --script res://tools/ui/check_handheld_view.gd -- --output=res://build/handheld/desktop
 godot --path . --script res://tools/ui/check_handheld_view.gd -- --phone-view --output=res://build/handheld/mobile

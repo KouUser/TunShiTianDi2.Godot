@@ -17,7 +17,6 @@ var petal_time := 0.:
 var cursor := 0
 # -1 时显示主菜单。光标未确认时只改变选中行，不写设置。
 var difficulty_cursor := -1
-var picker_controls
 var rows: Array[String] = []
 
 
@@ -69,26 +68,11 @@ func menu_action(event: InputEvent) -> Action:
 	return Action.NONE
 
 
-# 冷启动、返回标题和选中触点共用同一个区域。只移动选项面板，不缩放原画。
-func picker_bounds() -> Rect2:
-	var box := Rect2(280, 304, 720, 344)
-	if not picker_controls or not picker_controls.visible:
-		return box
-	var room: Rect2 = picker_controls.geometry.menu_space(get_viewport_rect().size)
-	if not room.has_area():
-		return box
-	var local: Rect2 = get_global_transform().affine_inverse() * room
-	if local.position.x <= box.position.x - 6. and local.end.x >= box.end.x + 6.:
-		return box
-	box.size.x = clampf(floorf(local.size.x - 14.), 510., box.size.x)
-	box.position.x = roundf(local.get_center().x - box.size.x * .5)
-	return box
-
-
 func difficulty_tap(point: Vector2) -> bool:
 	if not visible or difficulty_cursor < 0:
 		return false
-	var row := preload("res://game/ui/interface_skin.gd").difficulty_at(get_global_transform().affine_inverse() * point, true, picker_bounds())
+	var local := get_global_transform().affine_inverse() * point
+	var row := preload("res://game/ui/interface_skin.gd").difficulty_at(local, true)
 	if row < 0:
 		return false
 	difficulty_cursor = row
@@ -98,7 +82,7 @@ func difficulty_tap(point: Vector2) -> bool:
 func paint_menu(art, selected: int, confirmed := false) -> void:
 	art.paint_menu_logo(self)
 	if difficulty_cursor >= 0:
-		ink.difficulty_panel(difficulty_cursor, -1, "", picker_bounds())
+		ink.difficulty_panel(difficulty_cursor)
 		return
 	var r := menu_rect()
 	ink.frame(r.position.x, r.position.y, r.size.x, r.size.y)

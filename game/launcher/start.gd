@@ -151,7 +151,6 @@ func _setup_input() -> void:
 	)
 	touch = preload("res://game/ui/touch_controls.tscn").instantiate()
 	add_child(touch)
-	picker_controls = touch
 	touch.key_pressed.connect(_touch_key)
 	touch.setting_tapped.connect(_tap_difficulty)
 	touch.restore_requested.connect(_toggle_buttons)

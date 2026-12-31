@@ -143,37 +143,37 @@ func line(x: float, y: float, w: float):
 
 # 开始游戏时只允许点左边的三行。文字说明不接收触摸，避免误开新档。
 const PICKER := Rect2(280, 304, 720, 344)
+const PICKER_LIST_WIDTH := 198.
 
 
-static func difficulty_row(i: int, starting: bool, area := PICKER) -> Rect2:
+static func difficulty_row(i: int, starting: bool) -> Rect2:
 	if starting:
-		var width := clampf(roundf(area.size.x * .275), 160., 198.)
-		return Rect2(area.position.x + 15, 378 + i * 85, width - 30, 85)
+		return Rect2(PICKER.position.x + 15, 378 + i * 85, PICKER_LIST_WIDTH - 30, 85)
 	return Rect2(296, 256 + i * 66, 688, 66)
 
 
-static func difficulty_at(point: Vector2, starting: bool, area := PICKER) -> int:
+static func difficulty_at(point: Vector2, starting: bool) -> int:
 	for i in Difficulty.NAMES.size():
-		if difficulty_row(i, starting, area).has_point(point):
+		if difficulty_row(i, starting).has_point(point):
 			return i
 	return -1
 
 
-func difficulty_panel(selected: int, current := -1, hint := "", area := PICKER) -> void:
+func difficulty_panel(selected: int, current := -1, hint := "") -> void:
 	if current < 0:
-		var left := area.position.x
-		var list_width := difficulty_row(0, true, area).size.x + 30
+		var left := PICKER.position.x
+		var list_width := PICKER_LIST_WIDTH
 		var panel := left + list_width + 14
-		var width := area.end.x - panel
-		frame(left, 304, list_width, 344)
-		frame(panel, 304, width, 344)
+		var width := PICKER.end.x - panel
+		frame(left, PICKER.position.y, list_width, PICKER.size.y)
+		frame(panel, PICKER.position.y, width, PICKER.size.y)
 		text(left + 15, 345, list_width - 30, "选择难度", 31, GOLD, 1)
 		text(panel + 25, 345, 80, "说明", 31, GOLD)
 		text(panel + 100, 345, width - 125, "可在设置中更改", 25, DIM, 2)
 		line(left + 20, 378, list_width - 40)
 		line(panel + 25, 378, width - 50)
 		for i in Difficulty.NAMES.size():
-			var y := difficulty_row(i, true, area).get_center().y
+			var y := difficulty_row(i, true).get_center().y
 			if i == selected:
 				cursor(left + list_width * .5 - 63., y)
 			text(left + 24, y, list_width - 34, Difficulty.NAMES[i], 32, GOLD if selected == i else WHITE, 1)
